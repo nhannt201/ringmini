@@ -23,7 +23,7 @@ export default function CategoriesPage(){
       const r = await api.post('/categories', { collection_id: selected?.id, name })
       return r.data
     },
-    onSuccess: ()=>{ qc.invalidateQueries({ queryKey:['categories', selected?.id || 'none'] }); toast.success('Tạo danh mục xong') },
+    onSuccess: ()=>{ qc.invalidateQueries({ queryKey:['categories', selected?.id || 'none'] }); toast.success('Tạo danh mục xong'); setShowCreate(false); setCreateName('') },
     onError: ()=>toast.error('Tạo thất bại')
   })
 
@@ -47,6 +47,10 @@ export default function CategoriesPage(){
     }
   })
 
+  const creating = (createMut as any).isLoading || false
+  const editing = (editMut as any).isLoading || false
+  const deleting = (delMut as any).isLoading || false
+
   // modal state
   const [showCreate, setShowCreate] = useState(false)
   const [createName, setCreateName] = useState('')
@@ -62,7 +66,7 @@ export default function CategoriesPage(){
       <h3>Danh mục</h3>
       <div>Bộ sưu tập đã chọn: <strong>{selected.name}</strong></div>
       <div style={{marginTop:12, marginBottom:12}}>
-        <button onClick={()=>setShowCreate(true)}>Tạo danh mục</button>
+        <button onClick={()=>setShowCreate(true)} disabled={creating}>{creating ? 'Đang tạo...' : 'Tạo danh mục'}</button>
       </div>
 
       {isLoading? <div>Loading...</div> : (
@@ -74,8 +78,8 @@ export default function CategoriesPage(){
                 <td>{d.id}</td>
                 <td>{d.name}</td>
                 <td style={{display:'flex',gap:8}}>
-                  <button onClick={()=>{ setEditTarget(d); setEditName(d.name) }}>Sửa</button>
-                  <button onClick={()=>setDeleteTarget(d)}>Xóa</button>
+                  <button onClick={()=>{ setEditTarget(d); setEditName(d.name) }} disabled={editing}>{editing ? 'Đang...' : 'Sửa'}</button>
+                  <button onClick={()=>setDeleteTarget(d)} disabled={deleting}>{deleting ? 'Đang xóa...' : 'Xóa'}</button>
                 </td>
               </tr>
             ))}
@@ -85,9 +89,9 @@ export default function CategoriesPage(){
 
       {showCreate && (
         <Modal title="Tạo danh mục mới" onClose={()=>setShowCreate(false)} footer={(
-          <div style={{display:'flex',justifyContent:'flex-end',gap:8}}>
-            <button onClick={()=>setShowCreate(false)}>Hủy</button>
-            <button disabled={!createName} onClick={async ()=>{ await createMut.mutateAsync(createName); setCreateName('') }}>Tạo</button>
+            <div style={{display:'flex',justifyContent:'flex-end',gap:8}}>
+            <button onClick={()=>setShowCreate(false)} disabled={creating}>Hủy</button>
+            <button disabled={!createName || creating} onClick={async ()=>{ await createMut.mutateAsync(createName); setCreateName('') }}>{creating ? 'Đang tạo...' : 'Tạo'}</button>
           </div>
         )}>
           <input placeholder="Tên danh mục" value={createName} onChange={e=>setCreateName(e.target.value)} style={{width:'100%',marginBottom:12}} />
@@ -96,9 +100,9 @@ export default function CategoriesPage(){
 
       {editTarget && (
         <Modal title="Sửa danh mục" onClose={()=>setEditTarget(null)} footer={(
-          <div style={{display:'flex',justifyContent:'flex-end',gap:8}}>
-            <button onClick={()=>setEditTarget(null)}>Hủy</button>
-            <button disabled={!editName} onClick={async ()=>{ await editMut.mutateAsync({ id: editTarget.id, name: editName }); setEditTarget(null) }}>Lưu</button>
+            <div style={{display:'flex',justifyContent:'flex-end',gap:8}}>
+            <button onClick={()=>setEditTarget(null)} disabled={editing}>Hủy</button>
+            <button disabled={!editName || editing} onClick={async ()=>{ await editMut.mutateAsync({ id: editTarget.id, name: editName }); setEditTarget(null) }}>{editing ? 'Đang lưu...' : 'Lưu'}</button>
           </div>
         )}>
           <input placeholder="Tên danh mục" value={editName} onChange={e=>setEditName(e.target.value)} style={{width:'100%',marginBottom:12}} />

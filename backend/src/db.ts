@@ -52,11 +52,19 @@ export async function ensureTables() {
         category_id INT,
         title VARCHAR(180) NOT NULL,
         content TEXT,
+        keywords TEXT,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (collection_id) REFERENCES collections(id) ON DELETE CASCADE,
         FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
       ) ENGINE=InnoDB;
     `);
+
+    // ensure keywords column exists for older installations
+    try {
+      await conn.query('ALTER TABLE contents ADD COLUMN keywords TEXT')
+    } catch (e) {
+      // ignore (column may already exist)
+    }
 
   } finally {
     conn.release();

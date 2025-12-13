@@ -8,6 +8,7 @@ export default function ResearchPage(){
   const selected = useCollectionStore((s:any) => s.selected)
   const [queryText, setQueryText] = useState('')
   const [results, setResults] = useState<any[]>([])
+  const [isSearching, setIsSearching] = useState(false)
   const [saved, setSaved] = useState<{id:string, name:string, query:string}[]>([])
   const [showSaveModal, setShowSaveModal] = useState(false)
   const [saveName, setSaveName] = useState('')
@@ -20,16 +21,40 @@ export default function ResearchPage(){
     try { localStorage.setItem('saved_research', JSON.stringify(list)); setSaved(list) } catch {}
   }
 
-  async function doSearch(){
+  const MIN_QUERY_LEN = 3
+
+  function sanitizeInput(s: string){
+    try{
+      return String(s)
+        .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+        .replace(/[\u0000-\u001F\u007F]+/g, '')
+        .replace(/[<>]/g, '');
+    }catch{ return '' }
+  }
+
+  async function doSearch(query?: string){
+    const q = (typeof query === 'string' ? query : queryText).trim()
     if (!selected) { toast.error('Chưa chọn bộ sưu tập'); return }
+    if (!q) { toast.error('Nhập truy vấn trước khi tìm'); return }
+    if (q.length < MIN_QUERY_LEN){ toast.error(`Nhập ít nhất ${MIN_QUERY_LEN} ký tự`); return }
+    setIsSearching(true)
     try {
-      const r = await api.post('/search', { collectionId: selected.id, query: queryText })
+      const safeQ = sanitizeInput(q)
+      const r = await api.post('/search', { collectionId: selected.id, query: safeQ })
       setResults(r.data || [])
-    } catch (e:any){ toast.error('Tìm kiếm thất bại') }
+    } catch (e:any){
+      console.error('search error', e)
+      const msg = e?.response?.data?.error || e?.message || 'Tìm kiếm thất bại'
+      toast.error(msg)
+    } finally {
+      setIsSearching(false)
+    }
   }
 
   function saveQuery(){
-    const item = { id: String(Date.now()), name: saveName || queryText.slice(0,40), query: queryText }
+    const raw = queryText || ''
+    const safe = sanitizeInput(raw)
+    const item = { id: String(Date.now()), name: saveName || safe.slice(0,40), query: safe }
     const next = [item, ...saved]
     persistSaved(next)
     setShowSaveModal(false)
@@ -51,7 +76,7 @@ export default function ResearchPage(){
       <div>Bộ sưu tập đã chọn: <strong>{selected.name}</strong></div>
       <div style={{marginTop:12}}>
         <input placeholder="Nhập truy vấn" value={queryText} onChange={e=>setQueryText(e.target.value)} style={{width:360}} />
-        <button onClick={doSearch} style={{marginLeft:8}}>Tìm</button>
+        <button onClick={()=>doSearch()} style={{marginLeft:8}} disabled={isSearching || !(queryText || '').trim() || (queryText||'').trim().length < MIN_QUERY_LEN}>{isSearching ? 'Đang tìm...' : `Tìm`}</button>
         <button onClick={()=>setShowSaveModal(true)} style={{marginLeft:8}}>Lưu truy vấn</button>
       </div>
 
@@ -70,8 +95,8 @@ export default function ResearchPage(){
         {saved.map(s=> (
           <div key={s.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:6}}>
             <div style={{flex:1}}>{s.name}</div>
-            <div style={{display:'flex',gap:8}}>
-              <button onClick={()=>{ setQueryText(s.query); doSearch() }}>Chạy</button>
+              <div style={{display:'flex',gap:8}}>
+              <button onClick={()=>{ setQueryText(s.query); doSearch(s.query) }} disabled={isSearching || !String(s.query || '').trim() || String(s.query||'').trim().length < MIN_QUERY_LEN}>{isSearching ? 'Đang...' : 'Chạy'}</button>
               <button onClick={()=>{ setSaveName(s.name); setShowSaveModal(true); setQueryText(s.query) }}>Sửa</button>
               <button onClick={()=>deleteSaved(s.id)}>Xóa</button>
             </div>

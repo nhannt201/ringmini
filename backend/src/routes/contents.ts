@@ -26,7 +26,7 @@ router.get('/', async (req, res) => {
 
 // POST create content
 router.post('/', async (req, res) => {
-  const { collection_id, category_id, title, content } = req.body;
+  const { collection_id, category_id, title, content, keywords } = req.body;
   if (!collection_id || !category_id || !title) return res.status(400).json({ error: 'collection_id, category_id and title required' });
   if (String(title).length > 180) return res.status(400).json({ error: 'title too long' });
   if (content && String(content).length > 2000) return res.status(400).json({ error: 'content too long' });
@@ -40,7 +40,12 @@ router.post('/', async (req, res) => {
 
   const conn = await pool.getConnection();
   try {
-    const [r] = await conn.query('INSERT INTO contents (collection_id, category_id, title, content) VALUES (?, ?, ?, ?)', [collection_id, category_id || null, title, content || null]);
+    // normalize keywords: accept array or comma-separated string
+    let kwText: string | null = null
+    if (Array.isArray(keywords)) kwText = keywords.join(',')
+    else if (keywords) kwText = String(keywords)
+
+    const [r] = await conn.query('INSERT INTO contents (collection_id, category_id, title, content, keywords) VALUES (?, ?, ?, ?, ?)', [collection_id, category_id || null, title, content || null, kwText])
     // @ts-ignore
     const insertId = (r as any).insertId;
 
@@ -54,7 +59,7 @@ router.post('/', async (req, res) => {
       const colRec = (cols as any[])[0];
       const qName = colRec?.type || String(collection_id);
       // ensure category_id not null in payload
-      await upsertPoint(qName, { id: insertId, vector, payload: { collection_id, category_id, content_id: insertId, title } });
+      await upsertPoint(qName, { id: insertId, vector, payload: { collection_id, category_id, content_id: insertId, title, keywords: kwText } });
     } catch (e) {
       console.warn('embedding/upsert failed', e);
     }
@@ -68,12 +73,16 @@ router.post('/', async (req, res) => {
 // PUT update
 router.put('/:id', async (req, res) => {
   const { id } = req.params;
-  const { collection_id, category_id, title, content } = req.body;
+  const { collection_id, category_id, title, content, keywords } = req.body;
   if (title && String(title).length > 180) return res.status(400).json({ error: 'title too long' });
   if (content && String(content).length > 2000) return res.status(400).json({ error: 'content too long' });
   const conn = await pool.getConnection();
   try {
-    await conn.query('UPDATE contents SET collection_id = ?, category_id = ?, title = ?, content = ? WHERE id = ?', [collection_id, category_id || null, title, content || null, id]);
+    let kwText: string | null = null
+    if (Array.isArray(keywords)) kwText = keywords.join(',')
+    else if (keywords) kwText = String(keywords)
+
+    await conn.query('UPDATE contents SET collection_id = ?, category_id = ?, title = ?, content = ?, keywords = ? WHERE id = ?', [collection_id, category_id || null, title, content || null, kwText, id]);
 
     try {
       // validate category exists and belongs to collection
@@ -89,7 +98,7 @@ router.put('/:id', async (req, res) => {
       // @ts-ignore
       const colRec = (cols as any[])[0];
       const qName = colRec?.type || String(collection_id);
-      await upsertPoint(qName, { id: Number(id), vector, payload: { collection_id, category_id, content_id: Number(id), title } });
+      await upsertPoint(qName, { id: Number(id), vector, payload: { collection_id, category_id, content_id: Number(id), title, keywords: kwText } });
     } catch (e) {
       console.warn('embedding/upsert failed', e);
     }

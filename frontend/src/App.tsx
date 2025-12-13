@@ -5,6 +5,7 @@ import { Routes, Route, Outlet, Navigate } from 'react-router-dom'
 import CollectionsPage from './pages/CollectionsPage.js'
 import CategoriesPage from './pages/CategoriesPage.js'
 import ContentsPage from './pages/ContentsPage.js'
+import CreateContentPage from './pages/CreateContentPage.js'
 import ResearchPage from './pages/ResearchPage.js'
 
 function Layout(){
@@ -29,6 +30,7 @@ export default function App(){
         <Route path="collections" element={<CollectionsPage/>} />
         <Route path="categories" element={<CategoriesPage/>} />
         <Route path="contents" element={<ContentsPage/>} />
+        <Route path="contents/new" element={<CreateContentPage/>} />
         <Route path="research" element={<ResearchPage/>} />
       </Route>
     </Routes>

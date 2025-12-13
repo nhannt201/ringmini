@@ -96,7 +96,10 @@ export default function CollectionsPage(){
 
   return (
     <div>
-      <h3>Bộ sưu tập</h3>
+      <div style={{display:'flex',alignItems:'center',gap:12,marginBottom:12}}>
+        <h3 style={{flex:1,margin:0,fontSize:20}}>Bộ sưu tập</h3>
+        <div style={{fontSize:13,fontWeight:600}}>DANH MỤC CHUNG</div>
+      </div>
 
       <div style={{marginBottom:12}}>
         <button onClick={()=>setShowCreate(true)}>Tạo bộ sưu tập</button>

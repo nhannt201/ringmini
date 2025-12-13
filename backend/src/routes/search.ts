@@ -12,13 +12,30 @@ router.post('/', async (req, res) => {
   if (!collectionId || !query) return res.status(400).json({ error: 'collectionId and query required' });
   const finalLimit = Math.min(40, Number(limit) || 40);
 
+  // server-side sanitization and validation
+  function sanitizeInput(s: any){
+    try{
+      const str = String(s || '')
+      return str
+        .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+        .replace(/[\u0000-\u001F\u007F]+/g, '')
+        .replace(/[<>]/g, '')
+        .trim();
+    }catch{ return '' }
+  }
+
+  const safeQuery = sanitizeInput(query);
+  const MIN_QUERY_LEN = 3;
+  if (!safeQuery || safeQuery.length < MIN_QUERY_LEN) return res.status(400).json({ error: `query must be at least ${MIN_QUERY_LEN} characters` });
+
   try {
     // resolve collectionId -> collection.type (qdrant collection name)
     const [cols] = await pool.query('SELECT type FROM collections WHERE id = ?', [collectionId]);
     // @ts-ignore
     const colRec = (cols as any[])[0];
     const qName = colRec?.type || String(collectionId);
-    const vector = await embedText(query);
+    // embed & search using sanitized query
+    const vector = await embedText(safeQuery);
     const qres = await searchVectors(qName, vector, finalLimit, scoreThreshold);
     // qres.points maybe
     const hits = qres?.result || qres?.points || qres?.data || qres;
