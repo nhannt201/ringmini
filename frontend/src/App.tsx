@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
-import Sidebar from '@/components/Sidebar'
-import Header from '@/components/Header'
-import CollectionsPage from '@/pages/CollectionsPage'
+import Sidebar from './components/Sidebar.js'
+import Header from './components/Header.js'
+import CollectionsPage from './pages/CollectionsPage.js'
 
 export default function App(){
   const [page, setPage] = useState('collections')

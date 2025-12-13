@@ -1,6 +1,6 @@
 import React from 'react'
 import { useQuery } from '@tanstack/react-query'
-import api from '@/api/api'
+import api from '@/api'
 
 export default function Header(){
   const { data: cols } = useQuery({

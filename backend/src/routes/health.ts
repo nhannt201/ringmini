@@ -5,6 +5,18 @@ import { QDRANT_HOST, OLLAMA_HOST } from '@/config';
 
 const router = Router();
 
+async function tryUrls(urls: string[]) {
+  for (const u of urls) {
+    try {
+      const r = await axios.get(u, { timeout: 3000 });
+      if (r && (r.status >= 200 && r.status < 300)) return true;
+    } catch (e: any) {
+      // continue trying next
+    }
+  }
+  return false;
+}
+
 router.get('/', async (req, res) => {
   const result: any = { mariadb: false, qdrant: false, ollama: false };
   try {
@@ -15,14 +27,25 @@ router.get('/', async (req, res) => {
   }
 
   try {
-    const r = await axios.get(QDRANT_HOST + '/collections').catch(() => null);
-    if (r) result.qdrant = true;
-  } catch (e) {}
+    const qOk = await tryUrls([
+      `${QDRANT_HOST.replace(/\/$/, '')}/collections`,
+      `${QDRANT_HOST.replace(/\/$/, '')}/api/collections`,
+    ]);
+    result.qdrant = !!qOk;
+  } catch (e) {
+    result.qdrant = false;
+  }
 
   try {
-    const r = await axios.get(OLLAMA_HOST + '/models').catch(() => null);
-    if (r) result.ollama = true;
-  } catch (e) {}
+    const ollamaOk = await tryUrls([
+      `${OLLAMA_HOST.replace(/\/$/, '')}/models`,
+      `${OLLAMA_HOST.replace(/\/$/, '')}/api/models`,
+      `${OLLAMA_HOST.replace(/\/$/, '')}/`,
+    ]);
+    result.ollama = !!ollamaOk;
+  } catch (e) {
+    result.ollama = false;
+  }
 
   res.json(result);
 });
