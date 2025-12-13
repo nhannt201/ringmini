@@ -1,13 +1,132 @@
-import React from 'react'
+import React, { useState } from 'react'
 import useCollectionStore from '@/stores/collectionStore'
+import Modal from '@/components/Modal'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import api from '@/api'
+import { toast } from 'react-hot-toast'
 
 export default function CategoriesPage(){
-  const selectedId = useCollectionStore((s:any) => s.selectedId)
+  const selected = useCollectionStore((s:any) => s.selected)
+  const qc = useQueryClient()
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['categories', selected?.id || 'none'],
+    enabled: !!selected?.id,
+    queryFn: async ()=>{
+      const r = await api.get('/categories', { params: { collectionId: selected?.id } })
+      return r.data as any[]
+    }
+  })
+
+  const createMut = useMutation({
+    mutationFn: async (name:string)=>{
+      const r = await api.post('/categories', { collection_id: selected?.id, name })
+      return r.data
+    },
+    onSuccess: ()=>{ qc.invalidateQueries({ queryKey:['categories', selected?.id || 'none'] }); toast.success('Tạo danh mục xong') },
+    onError: ()=>toast.error('Tạo thất bại')
+  })
+
+  const editMut = useMutation({
+    mutationFn: async ({id,name}:{id:number,name:string})=>{
+      await api.put(`/categories/${id}`, { name })
+    },
+    onSuccess: ()=>{ qc.invalidateQueries({ queryKey:['categories', selected?.id || 'none'] }); toast.success('Cập nhật xong') },
+    onError: ()=>toast.error('Cập nhật thất bại')
+  })
+
+  const delMut = useMutation({
+    mutationFn: async ({id,force}:{id:number,force?:boolean})=>{
+      await api.delete(`/categories/${id}`, { params: force ? { force: true } : {} })
+    },
+    onSuccess: ()=>{ qc.invalidateQueries({ queryKey:['categories', selected?.id || 'none'] }); toast.success('Xóa xong') },
+    onError: (err:any)=>{
+      const requires = err?.response?.data?.requiresConfirm
+      if (requires) toast.error('Cần xác nhận xóa toàn bộ nội dung')
+      else toast.error('Xóa thất bại')
+    }
+  })
+
+  // modal state
+  const [showCreate, setShowCreate] = useState(false)
+  const [createName, setCreateName] = useState('')
+  const [editTarget, setEditTarget] = useState<any|null>(null)
+  const [editName, setEditName] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<any|null>(null)
+  const [forceDeleteTarget, setForceDeleteTarget] = useState<any|null>(null)
+
+  if (!selected) return <div><h3>Danh mục</h3><div>Chưa chọn bộ sưu tập</div></div>
+
   return (
     <div>
-      <h3>Categories</h3>
-      <div>Selected collection ID: {selectedId || '(none selected)'}</div>
-      <div style={{marginTop:12}}>Categories UI (TBD)</div>
+      <h3>Danh mục</h3>
+      <div>Bộ sưu tập đã chọn: <strong>{selected.name}</strong></div>
+      <div style={{marginTop:12, marginBottom:12}}>
+        <button onClick={()=>setShowCreate(true)}>Tạo danh mục</button>
+      </div>
+
+      {isLoading? <div>Loading...</div> : (
+        <table style={{width:'100%',borderCollapse:'collapse'}}>
+          <thead><tr><th>ID</th><th>Tên</th><th>Hành động</th></tr></thead>
+          <tbody>
+            {data?.map((d:any)=> (
+              <tr key={d.id}>
+                <td>{d.id}</td>
+                <td>{d.name}</td>
+                <td style={{display:'flex',gap:8}}>
+                  <button onClick={()=>{ setEditTarget(d); setEditName(d.name) }}>Sửa</button>
+                  <button onClick={()=>setDeleteTarget(d)}>Xóa</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {showCreate && (
+        <Modal title="Tạo danh mục mới" onClose={()=>setShowCreate(false)} footer={(
+          <div style={{display:'flex',justifyContent:'flex-end',gap:8}}>
+            <button onClick={()=>setShowCreate(false)}>Hủy</button>
+            <button disabled={!createName} onClick={async ()=>{ await createMut.mutateAsync(createName); setCreateName('') }}>Tạo</button>
+          </div>
+        )}>
+          <input placeholder="Tên danh mục" value={createName} onChange={e=>setCreateName(e.target.value)} style={{width:'100%',marginBottom:12}} />
+        </Modal>
+      )}
+
+      {editTarget && (
+        <Modal title="Sửa danh mục" onClose={()=>setEditTarget(null)} footer={(
+          <div style={{display:'flex',justifyContent:'flex-end',gap:8}}>
+            <button onClick={()=>setEditTarget(null)}>Hủy</button>
+            <button disabled={!editName} onClick={async ()=>{ await editMut.mutateAsync({ id: editTarget.id, name: editName }); setEditTarget(null) }}>Lưu</button>
+          </div>
+        )}>
+          <input placeholder="Tên danh mục" value={editName} onChange={e=>setEditName(e.target.value)} style={{width:'100%',marginBottom:12}} />
+        </Modal>
+      )}
+
+      {deleteTarget && (
+        <Modal title="Xác nhận xóa" onClose={()=>setDeleteTarget(null)} footer={(
+          <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:4}}>
+            <button onClick={()=>setDeleteTarget(null)}>Hủy</button>
+            <button onClick={async ()=>{ try { await delMut.mutateAsync({ id: deleteTarget.id }); setDeleteTarget(null) } catch (err:any){ if (err?.response?.data?.requiresConfirm) { setForceDeleteTarget(deleteTarget); setDeleteTarget(null)} } }}>Xóa</button>
+          </div>
+        )}>
+          <div>Bạn có chắc muốn xóa danh mục "{deleteTarget.name}"?</div>
+        </Modal>
+      )}
+
+      {forceDeleteTarget && (
+        <Modal title="Xác nhận xóa (force)" onClose={()=>setForceDeleteTarget(null)} footer={(
+          <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:4}}>
+            <button onClick={()=>setForceDeleteTarget(null)}>Hủy</button>
+            <button onClick={async ()=>{ await delMut.mutateAsync({ id: forceDeleteTarget.id, force:true }); setForceDeleteTarget(null) }}>Xóa (force)</button>
+          </div>
+        )}>
+          <div>Danh mục này có nội dung liên quan. Xác nhận xóa toàn bộ?</div>
+        </Modal>
+      )}
+
     </div>
   )
 }

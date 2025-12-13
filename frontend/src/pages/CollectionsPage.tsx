@@ -2,6 +2,8 @@ import React, { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import api from '@/api'
 import { toast } from 'react-hot-toast'
+import useCollectionStore from '@/stores/collectionStore'
+import Modal from '@/components/Modal'
 
 type Collection = { id:number, name:string, type:string }
 
@@ -45,7 +47,15 @@ export default function CollectionsPage(){
     mutationFn: async ({ id, force }:{id:number,force?:boolean})=>{
       await api.delete(`/collections/${id}`, { params: force ? { force: true } : {} })
     },
-    onSuccess:()=>{qc.invalidateQueries({ queryKey: ['collections'] }); toast.success('Xóa xong')},
+    onSuccess:(_, vars:any)=>{
+      qc.invalidateQueries({ queryKey: ['collections'] }); toast.success('Xóa xong')
+      try {
+        const selected = useCollectionStore.getState().selected
+        if (selected && vars?.id && Number(selected.id) === Number(vars.id)) {
+          useCollectionStore.getState().clearSelectedId()
+        }
+      } catch (e) {}
+    },
     onError: (err: any, vars: any)=>{
       // If backend asks for confirmation (has dependent rows), show force-confirm modal
       const requires = err?.response?.data?.requiresConfirm;
@@ -109,49 +119,43 @@ export default function CollectionsPage(){
       )}
 
       {showCreate && (
-        <div style={{position:'fixed',left:0,top:0,right:0,bottom:0,background:'rgba(0,0,0,0.4)',display:'flex',alignItems:'center',justifyContent:'center'}} onClick={()=>setShowCreate(false)}>
-          <div style={{background:'#fff',padding:20,minWidth:360,borderRadius:8}} onClick={e=>e.stopPropagation()}>
-            <h4>Tạo bộ sưu tập mới</h4>
-            <div style={{marginBottom:8}}>
-              <input placeholder="Tên" value={name} onChange={e=>setName(e.target.value)} maxLength={180} style={{width:'100%'}} />
-            </div>
-            <div style={{marginBottom:12}}>
-              <input placeholder="Loại (nhập giá trị, ví dụ: image_collections)" value={type} onChange={e=>setType(e.target.value)} style={{width:'100%'}} />
-            </div>
-            <div style={{display:'flex',gap:8,justifyContent:'flex-end'}}>
-              <button onClick={()=>setShowCreate(false)} disabled={creating}>Hủy</button>
-              <button disabled={!name || !type || creating} onClick={()=>create.mutate()}>{creating ? 'Đang tạo...' : 'Tạo'}</button>
-            </div>
+        <Modal title="Tạo bộ sưu tập mới" onClose={()=>setShowCreate(false)} width={380} footer={(
+          <div style={{display:'flex',gap:8,justifyContent:'flex-end'}}>
+            <button onClick={()=>setShowCreate(false)} disabled={creating}>Hủy</button>
+            <button disabled={!name || !type || creating} onClick={()=>create.mutate()}>{creating ? 'Đang tạo...' : 'Tạo'}</button>
           </div>
-        </div>
+        )}>
+          <div style={{marginBottom:8}}>
+            <input placeholder="Tên" value={name} onChange={e=>setName(e.target.value)} maxLength={180} style={{width:'100%'}} />
+          </div>
+          <div style={{marginBottom:12}}>
+            <input placeholder="Loại (nhập giá trị, ví dụ: image_collections)" value={type} onChange={e=>setType(e.target.value)} style={{width:'100%'}} />
+          </div>
+        </Modal>
       )}
 
       {/* Confirm delete modal */}
       {deleteTarget && (
-        <div style={{position:'fixed',left:0,top:0,right:0,bottom:0,background:'rgba(0,0,0,0.4)',display:'flex',alignItems:'center',justifyContent:'center'}} onClick={()=>setDeleteTarget(null)}>
-          <div style={{background:'#fff',padding:20,minWidth:360,borderRadius:8}} onClick={e=>e.stopPropagation()}>
-            <h4>Xác nhận xóa</h4>
-            <div>Bạn có chắc muốn xóa bộ sưu tập "{deleteTarget.name}" (ID: {deleteTarget.id})?</div>
-            <div style={{display:'flex',gap:8,justifyContent:'flex-end',marginTop:12}}>
-              <button onClick={()=>setDeleteTarget(null)} disabled={deleting}>Hủy</button>
-              <button onClick={()=>performDelete(deleteTarget.id)} disabled={deleting}>{deleting ? 'Đang xóa...' : 'Xóa'}</button>
-            </div>
+        <Modal title="Xác nhận xóa" onClose={()=>setDeleteTarget(null)} footer={(
+          <div style={{display:'flex',gap:8,justifyContent:'flex-end',marginTop:4}}>
+            <button onClick={()=>setDeleteTarget(null)} disabled={deleting}>Hủy</button>
+            <button onClick={()=>performDelete(deleteTarget.id)} disabled={deleting}>{deleting ? 'Đang xóa...' : 'Xóa'}</button>
           </div>
-        </div>
+        )}>
+          <div>Bạn có chắc muốn xóa bộ sưu tập "{deleteTarget.name}" (ID: {deleteTarget.id})?</div>
+        </Modal>
       )}
 
       {/* Force delete modal (when backend requires) */}
       {forceConfirmTarget && (
-        <div style={{position:'fixed',left:0,top:0,right:0,bottom:0,background:'rgba(0,0,0,0.4)',display:'flex',alignItems:'center',justifyContent:'center'}} onClick={()=>setForceConfirmTarget(null)}>
-          <div style={{background:'#fff',padding:20,minWidth:360,borderRadius:8}} onClick={e=>e.stopPropagation()}>
-            <h4>Xác nhận xóa (bắt buộc)</h4>
-            <div>Server cho biết bộ sưu tập có nội dung/danh mục liên quan. Xác nhận xóa toàn bộ (force)?</div>
-            <div style={{display:'flex',gap:8,justifyContent:'flex-end',marginTop:12}}>
-              <button onClick={()=>setForceConfirmTarget(null)} disabled={deleting}>Hủy</button>
-              <button onClick={()=>performForceDelete(forceConfirmTarget.id)} disabled={deleting}>{deleting ? 'Đang xóa...' : 'Xóa (force)'}</button>
-            </div>
+        <Modal title="Xác nhận xóa (bắt buộc)" onClose={()=>setForceConfirmTarget(null)} footer={(
+          <div style={{display:'flex',gap:8,justifyContent:'flex-end',marginTop:4}}>
+            <button onClick={()=>setForceConfirmTarget(null)} disabled={deleting}>Hủy</button>
+            <button onClick={()=>performForceDelete(forceConfirmTarget.id)} disabled={deleting}>{deleting ? 'Đang xóa...' : 'Xóa (force)'}</button>
           </div>
-        </div>
+        )}>
+          <div>Server cho biết bộ sưu tập có nội dung/danh mục liên quan. Xác nhận xóa toàn bộ (force)?</div>
+        </Modal>
       )}
     </div>
   )

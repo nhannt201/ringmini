@@ -1,2 +1,33 @@
 html,body,#root{height:100%;margin:0;font-family:Inter,Segoe UI,Roboto,Arial}
-input,select,button{margin-right:8px}
+
+/* Inputs and controls */
+input, select, textarea, button { margin-right:8px; font-family: inherit; }
+input, select, textarea { padding:8px 10px; border:1px solid #d1d5db; border-radius:6px; background:#fff; outline:none }
+input:focus, select:focus, textarea:focus { box-shadow:0 0 0 3px rgba(59,130,246,0.08); border-color:#60a5fa }
+select { appearance:none }
+textarea.nice-textarea { min-height:100px; resize:vertical }
+.textarea-counter { font-size:12px; color:#6b7280; text-align:right; margin-top:6px }
+
+/* Buttons and pointer */
+button{cursor:pointer}
+button{padding:8px 12px;border-radius:6px;border:1px solid #d1d5db;background:#fff}
+button:hover:not(:disabled){background:#f8fafc}
+button:disabled{opacity:0.6;cursor:not-allowed}
+
+/* Table styling for clearer rows and headers */
+table{width:100%;border-collapse:collapse;border:1px solid #e5e7eb}
+table thead th{background:#f8fafc;padding:8px;text-align:left;border-bottom:1px solid #e5e7eb}
+table tbody td{padding:8px;border-bottom:1px solid #f1f5f9}
+table tr:last-child td{border-bottom:none}
+
+/* make action buttons consistent */
+/* keep earlier table styles intact */
+
+/* Modal styles */
+.modal-overlay{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;z-index:60}
+.modal-box{background:#fff;padding:18px;border-radius:10px;min-width:360px;max-width:95%;box-shadow:0 10px 30px rgba(2,6,23,0.2)}
+.modal-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.modal-title{font-weight:600}
+.modal-close{background:transparent;border:none;font-size:20px;line-height:1;cursor:pointer}
+.modal-body{padding-top:6px}
+.modal-footer{margin-top:12px}

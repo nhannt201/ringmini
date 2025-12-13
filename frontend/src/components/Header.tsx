@@ -22,22 +22,36 @@ export default function Header(){
   })
 
   const selectedId = useCollectionStore((s:any) => s.selectedId)
-  const setSelectedId = useCollectionStore((s:any) => s.setSelectedId)
+  const selected = useCollectionStore((s:any) => s.selected)
+  const setSelectedByIdFromList = useCollectionStore((s:any) => s.setSelectedByIdFromList)
+  const setSelected = useCollectionStore((s:any) => s.setSelected)
 
-  // if no saved selection but collections exist, default to first
+  // if no saved selection but collections exist, default to first; also try to resolve selected object
   React.useEffect(()=>{
-    if ((!selectedId || selectedId === '') && Array.isArray(cols) && cols.length > 0) {
-      try { setSelectedId(String(cols[0].id)) } catch {}
+    if (Array.isArray(cols) && cols.length > 0) {
+      if ((!selectedId || selectedId === '')){
+        try { setSelectedByIdFromList(String(cols[0].id), cols) } catch {}
+      } else {
+        // try resolve existing id into selected object
+        try { setSelectedByIdFromList(selectedId, cols) } catch {}
+      }
+    } else {
+      // no collections available -> clear selection to avoid stale saved id
+      try { useCollectionStore.getState().clearSelectedId() } catch (e) {}
     }
   }, [cols])
+
+  const hasCollections = Array.isArray(cols) && cols.length > 0
 
   return (
     <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'8px 16px',borderBottom:'1px solid #eee'}}>
       <div style={{display:'flex',alignItems:'center',gap:12}}>
         <h1 style={{margin:0,fontSize:18}}>ringmini</h1>
-        <select value={selectedId} onChange={e=>{ try{ setSelectedId(e.target.value) }catch{} }}>
-          <option value="">-- Chọn bộ sưu tập --</option>
-          {Array.isArray(cols) && cols.map((c:any)=> (
+        <select value={selectedId} onChange={e=>{ try{ setSelectedByIdFromList(e.target.value, cols) }catch{} }} disabled={!hasCollections}>
+          {!hasCollections ? (
+            <option value="">-- Không có bộ sưu tập --</option>
+          ) : null}
+          {hasCollections && cols.map((c:any)=> (
             <option key={c.id} value={String(c.id)}>{c.name} ({c.type})</option>
           ))}
         </select>
