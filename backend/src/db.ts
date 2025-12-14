@@ -133,6 +133,17 @@ export async function ensureTables() {
         await conn.query('ALTER TABLE chat_settings ADD COLUMN public_primary_collection VARCHAR(180) DEFAULT NULL');
       } catch (err) {}
     }
+    // chat history table for storing unique public queries
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS chat_history (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        query TEXT NOT NULL,
+        query_hash VARCHAR(64) NOT NULL,
+        source VARCHAR(60) DEFAULT 'public',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_query_hash (query_hash)
+      ) ENGINE=InnoDB;
+    `);
 
   } finally {
     conn.release();

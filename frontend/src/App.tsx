@@ -9,6 +9,7 @@ import CreateContentPage from './pages/CreateContentPage.js'
 import ResearchPage from './pages/ResearchPage.js'
 import StatisticsPage from './pages/StatisticsPage'
 import ChatPage from './pages/ChatPage'
+import HistoryPage from './pages/HistoryPage'
 import SettingsPage from './pages/SettingsPage'
 
 function Layout(){
@@ -36,6 +37,7 @@ export default function App(){
         <Route path="contents/new" element={<CreateContentPage/>} />
         <Route path="research" element={<ResearchPage/>} />
         <Route path="chat" element={<ChatPage/>} />
+        <Route path="history" element={<HistoryPage/>} />
         <Route path="settings" element={<SettingsPage/>} />
         <Route path="stats" element={<StatisticsPage/>} />
       </Route>

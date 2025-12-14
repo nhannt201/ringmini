@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { postChat, fetchChatSettings } from '../api'
 import { isLikelyMarkdown, renderMarkdown } from '../utils/markdown'
+import { linkifyRender } from '../utils/linkify'
 
 type Msg = { id?: string, role: 'user' | 'assistant', text: string, meta?: any }
 
@@ -16,6 +17,7 @@ export default function Chat() {
   const streamTimerRef = useRef<number | null>(null)
   const currentSummStartRef = useRef<number | null>(null)
   const currentSummIdRef = useRef<string | null>(null)
+  const titleCacheRef = useRef<Record<string,string|null>>({})
 
   useEffect(() => {
     (async ()=>{
@@ -239,11 +241,10 @@ export default function Chat() {
                     {(() => {
                       const finalText = m.text || ''
                       const showMarkdown = (m.meta?.elapsedSec != null) && isLikelyMarkdown(finalText)
-                      return showMarkdown ? (
-                        <div dangerouslySetInnerHTML={{ __html: renderMarkdown(finalText) }} />
-                      ) : (
-                        <div style={{whiteSpace:'pre-wrap'}}>{finalText}</div>
-                      )
+                      if (showMarkdown) return <div dangerouslySetInnerHTML={{ __html: renderMarkdown(finalText) }} />
+
+                      // plain text: linkify URLs and optionally fetch titles
+                      return linkifyRender(finalText, m, titleCacheRef, setMessages)
                     })()}
 
                     {/* Show analysis titles (sources) when present */}
@@ -266,6 +267,10 @@ export default function Chat() {
                         </div>
                       )
                     })()}
+                    {/* If summarizing has been running too long, show a friendly warning */}
+                    {isAssistant && m.meta?.stage === 'summarizing' && m.id && m.id === currentSummIdRef.current && streamElapsedSec != null && streamElapsedSec > 60 && (
+                      <div style={{marginTop:8,color:'#f97316',fontSize:13}}>Máy chủ đang bận hoặc quá tải — vui lòng dừng và thử lại sau.</div>
+                    )}
                   </div>
                 </div>
               </div>

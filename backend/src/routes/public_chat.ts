@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import pool from '@/db';
+import crypto from 'crypto';
 import { embedText } from '@/services/ollama';
 import { searchVectors, getCollectionInfo, chooseVectorName } from '@/services/qdrant';
 import { generateText } from '@/services/ollama_gen';
@@ -32,6 +33,15 @@ router.post('/', async (req, res) => {
     if (userQuery.length > maxQuestionLength) {
       userQuery = userQuery.slice(0, maxQuestionLength);
       truncated = true;
+    }
+
+    // store unique public query in chat_history (sanitized)
+    try {
+      const sanitized = String(userQuery).replace(/<[^>]*>/g, '')
+      const hash = crypto.createHash('md5').update(sanitized).digest('hex')
+      await pool.query('INSERT INTO chat_history (query, query_hash, source) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE id=id', [sanitized, hash, 'public'])
+    } catch (e) {
+      // ignore history insert errors
     }
 
     // determine qdrant collection name or multi-collection search
