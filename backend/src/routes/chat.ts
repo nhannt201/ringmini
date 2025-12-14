@@ -95,15 +95,33 @@ router.post('/', async (req, res) => {
     const searchCombined = snippets.join('\n');
     const noResultsMsg = (setting.no_results_message || setting.noResultsMessage || 'Xin lỗi, tôi không thể tìm thấy thông tin liên quan đến yêu cầu của bạn vào lúc này. Vui lòng thử lại sau.');
     // fetch template
-    const template = setting.template || 'Bạn là một trợ lý thông minh. Dựa trên câu hỏi của người dùng và kết quả tìm kiếm, hãy tóm tắt thông tin quan trọng nhất liên quan đến câu hỏi. Câu hỏi: [USER_QUESTION] Kết quả tìm kiếm: [QDRANT_RESULTS].';
-    // replace new simple placeholders, and keep older variants for backward compatibility
+    // normalize stored template placeholders to new standard [USER_QUESTIONS] and [QDRANT_RESULTS]
+    let template = String(setting.template || 'Bạn là một trợ lý thông minh. Dựa trên câu hỏi của người dùng và kết quả tìm kiếm, hãy tóm tắt thông tin quan trọng nhất liên quan đến câu hỏi. Câu hỏi: [USER_QUESTIONS] Kết quả tìm kiếm: [QDRANT_RESULTS].');
+    const normalizedTemplate = template
+      .replace(/\[USER_QUESTION\]/g, '[USER_QUESTIONS]')
+      .replace(/\[USER_QUESTIONS\]/g, '[USER_QUESTIONS]')
+      .replace(/\[QDRANT_RESULTS\]/g, '[QDRANT_RESULTS]')
+      .replace(/\[CÂU HỎI HAY TỪ KHÓA NGƯỜI DÙNG NHẬP\]/g, '[USER_QUESTIONS]')
+      .replace(/\[CÂU HỎI\]/g, '[USER_QUESTIONS]')
+      .replace(/\[NỐI CÁC PHẦN NỘI DUNG TỪ KẾT QUẢ TÌM ĐƯỢC VÀO ĐÂY\]/g, '[QDRANT_RESULTS]')
+      .replace(/\[KẾT QUẢ\]/g, '[QDRANT_RESULTS]');
+    // if normalized differs, persist update back to chat_settings to migrate old templates
+    if (normalizedTemplate !== template && setting.id) {
+      try {
+        await pool.query('UPDATE chat_settings SET template = ? WHERE id = ?', [normalizedTemplate, setting.id]);
+        template = normalizedTemplate;
+      } catch (err) {
+        // ignore migration error; continue with normalized template in-memory
+        template = normalizedTemplate;
+      }
+    } else {
+      template = normalizedTemplate;
+    }
+
+    // replace placeholders with actual values
     let prompt = String(template);
-    prompt = prompt.replace(/\[USER_QUESTION\]/g, String(query));
+    prompt = prompt.replace(/\[USER_QUESTIONS\]/g, String(query));
     prompt = prompt.replace(/\[QDRANT_RESULTS\]/g, searchCombined);
-    prompt = prompt.replace(/\[CÂU HỎI HAY TỪ KHÓA NGƯỜI DÙNG NHẬP\]/g, String(query));
-    prompt = prompt.replace(/\[CÂU HỎI\]/g, String(query));
-    prompt = prompt.replace(/\[NỐI CÁC PHẦN NỘI DUNG TỪ KẾT QUẢ TÌM ĐƯỢC VÀO ĐÂY\]/g, searchCombined);
-    prompt = prompt.replace(/\[KẾT QUẢ\]/g, searchCombined);
 
     // support optional streaming via SSE if requested
     if (req.body && req.body.stream) {

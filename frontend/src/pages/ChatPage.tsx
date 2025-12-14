@@ -96,7 +96,8 @@ export default function ChatPage(){
                 }))
               }
             } else if (ev === 'summarizing') {
-              setMessages(prev => prev.map(msg => msg.id === analysisId ? ({ ...msg, text: 'Đang tóm tắt kết quả', meta: { ...msg.meta, summarizing: true } }) : msg))
+              // collapse the results preview and show a clear summarizing header
+              setMessages(prev => prev.map(msg => msg.id === analysisId ? ({ ...msg, text: 'Đang tóm tắt...', meta: { ...msg.meta, summarizing: true, collapsed: true, stage: 'summarizing' } }) : msg))
             } else if (ev === 'done') {
               const res = parsed
               setMessages(prev => prev.map(msg => msg.id === analysisId ? ({ ...msg, meta: { ...msg.meta, collapsed: true } }) : msg))
@@ -121,12 +122,12 @@ export default function ChatPage(){
 
   return (
     <div>
-      <h3>Chat</h3>
+      <h3>Trò chuyện</h3>
       <div style={{display:'flex',gap:12,alignItems:'center',marginBottom:12}}>
-        <div>Collection: <strong>{selected?.name||'—'}</strong></div>
-        <div>Category: <strong>{selectedCategory?.name||'Tất cả'}</strong></div>
+        <div>Bộ sưu tập: <strong>{selected?.name||'—'}</strong></div>
+        <div>Danh mục: <strong>{selectedCategory?.name||'Tất cả'}</strong></div>
         <label style={{marginLeft:12}}>Top-K: <input type="number" value={topK} onChange={e=>setTopK(Number(e.target.value)||1)} style={{width:80}}/></label>
-        <label>Confidence: <input type="number" step="0.01" value={scoreThreshold} onChange={e=>setScoreThreshold(Number(e.target.value)||0)} style={{width:100}}/></label>
+        <label>Ngưỡng tin cậy: <input type="number" step="0.01" value={scoreThreshold} onChange={e=>setScoreThreshold(Number(e.target.value)||0)} style={{width:100}}/></label>
       </div>
 
       <div style={{border:'1px solid #eee',padding:12,minHeight:240,maxHeight:480,overflow:'auto',display:'flex',flexDirection:'column',gap:12}}>
@@ -138,13 +139,17 @@ export default function ChatPage(){
           if (stage === 'analysis') {
             bubbleStyle.fontStyle = 'normal'
             bubbleStyle.fontSize = 14
-            bubbleStyle.background = '#fff7ed'
+            // keep assistant bubble background consistent; indicate analysis with left accent
+            bubbleStyle.borderLeft = '4px solid #f59e0b'
+            bubbleStyle.paddingLeft = 10
           }
           if (stage === 'summarizing') {
             bubbleStyle.fontStyle = 'italic'
             bubbleStyle.fontSize = 13
-            bubbleStyle.background = '#fff'
-            bubbleStyle.opacity = 0.9
+            // keep assistant bubble background consistent; indicate summarizing with left accent
+            bubbleStyle.borderLeft = '4px solid #60a5fa'
+            bubbleStyle.paddingLeft = 10
+            bubbleStyle.opacity = 0.95
           }
           return (
             <div key={m.id || i} style={containerStyle}>

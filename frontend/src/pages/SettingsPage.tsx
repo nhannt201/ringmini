@@ -31,33 +31,33 @@ export default function SettingsPage(){
 
   return (
     <div>
-      <h3>Chat Settings</h3>
+      <h3>Cài đặt Chat</h3>
       <div style={{marginBottom:8}}>
-        <div>Model</div>
+        <div>Mô hình</div>
         <input value={model} onChange={e=>setModel(e.target.value)} style={{width:420}} />
       </div>
       <div style={{marginBottom:8}}>
-        <div>Top K (default)</div>
+        <div>Top-K (mặc định)</div>
         <input type="number" value={topK} onChange={e=>setTopK(Number(e.target.value)||1)} />
       </div>
       <div style={{marginBottom:8}}>
-        <div>Confidence threshold (default)</div>
+        <div>Ngưỡng tin cậy (mặc định)</div>
         <input type="number" step="0.01" value={score} onChange={e=>setScore(Number(e.target.value)||0)} />
       </div>
       <div style={{marginBottom:8}}>
-        <div>Prompt Template</div>
+        <div>Mẫu Prompt</div>
         <textarea value={tpl} onChange={e=>setTpl(e.target.value)} style={{width:600,height:220}} />
       </div>
       <div style={{marginBottom:8}}>
-        <div>Message when no results</div>
+        <div>Thông điệp khi không có kết quả</div>
         <textarea value={noResultsMessage} onChange={e=>setNoResultsMessage(e.target.value)} style={{width:600,height:80}} />
       </div>
       <div style={{marginBottom:8}}>
-        <div>Max user question length (chars)</div>
+        <div>Độ dài tối đa của câu hỏi (ký tự)</div>
         <input type="number" value={maxQuestionLength} onChange={e=>setMaxQuestionLength(Number(e.target.value)||0)} />
       </div>
       <div>
-        <button onClick={save}>Save</button>
+        <button onClick={save}>Lưu</button>
       </div>
     </div>
   )
