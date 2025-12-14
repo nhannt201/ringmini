@@ -6,6 +6,8 @@ export default function SettingsPage(){
   const [topK, setTopK] = useState(5)
   const [score, setScore] = useState(0.05)
   const [model, setModel] = useState('gemma3:270m-it-qat')
+  const [modelSecondary, setModelSecondary] = useState('')
+  const [modelSwitchThreshold, setModelSwitchThreshold] = useState(5)
   const [noResultsMessage, setNoResultsMessage] = useState('')
   const [maxQuestionLength, setMaxQuestionLength] = useState(500)
 
@@ -17,6 +19,8 @@ export default function SettingsPage(){
       setTopK(d.top_k || 5)
       setScore(d.score_threshold || d.scoreThreshold || 0.05)
       setModel(d.model || 'gemma3:270m-it-qat')
+      setModelSecondary(d.model_secondary || d.modelSecondary || '')
+      setModelSwitchThreshold(d.model_switch_threshold ?? d.modelSwitchThreshold ?? 5)
       setNoResultsMessage(d.no_results_message || d.noResultsMessage || '')
       setMaxQuestionLength(d.max_question_length || d.maxQuestionLength || 500)
     }catch(e){}
@@ -24,7 +28,7 @@ export default function SettingsPage(){
 
   async function save(){
     try{
-      await api.post('/chat/settings', { template: tpl, top_k: Number(topK), score_threshold: Number(score), model, max_question_length: Number(maxQuestionLength), no_results_message: noResultsMessage })
+      await api.post('/chat/settings', { template: tpl, top_k: Number(topK), score_threshold: Number(score), model, model_secondary: modelSecondary, model_switch_threshold: Number(modelSwitchThreshold), max_question_length: Number(maxQuestionLength), no_results_message: noResultsMessage })
       alert('Saved')
     }catch(e:any){ alert('Save failed: ' + (e?.response?.data?.error || e.message)) }
   }
@@ -35,6 +39,14 @@ export default function SettingsPage(){
       <div style={{marginBottom:8}}>
         <div>Mô hình</div>
         <input value={model} onChange={e=>setModel(e.target.value)} style={{width:420}} />
+      </div>
+      <div style={{marginBottom:8}}>
+        <div>Mô hình khi nhiều kết quả (model thứ 2)</div>
+        <input value={modelSecondary} onChange={e=>setModelSecondary(e.target.value)} placeholder="(để trống để không đổi)" style={{width:420}} />
+      </div>
+      <div style={{marginBottom:8}}>
+        <div>Ngưỡng số kết quả để chuyển sang model thứ 2</div>
+        <input type="number" value={modelSwitchThreshold} onChange={e=>setModelSwitchThreshold(Number(e.target.value)||0)} />
       </div>
       <div style={{marginBottom:8}}>
         <div>Top-K (mặc định)</div>

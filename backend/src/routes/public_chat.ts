@@ -21,7 +21,9 @@ router.post('/', async (req, res) => {
     if (!topK) topK = setting.top_k || 5;
     if (scoreThreshold === undefined || scoreThreshold === null) scoreThreshold = setting.score_threshold ?? 0.05;
     if (temperature === undefined || temperature === null) temperature = 0;
-    const model = setting.model || 'gemma3:270m-it-qat';
+    const modelPrimary = String(setting.model || 'gemma3:270m-it-qat');
+    const modelSecondary = String(setting.model_secondary || setting.modelSecondary || setting.model_two || '');
+    const modelSwitchThreshold = Number(setting.model_switch_threshold ?? setting.modelSwitchThreshold ?? 5);
     const maxQuestionLength = Number(setting.max_question_length ?? setting.maxQuestionLength ?? 500);
 
     // server-side truncate to prevent overly long queries from being processed or leaked
@@ -103,6 +105,16 @@ router.post('/', async (req, res) => {
     const normalizedTemplate = template.replace(/\[USER_QUESTIONS\]/g, '[USER_QUESTIONS]').replace(/\[QDRANT_RESULTS\]/g, '[QDRANT_RESULTS]');
     template = normalizedTemplate;
     let prompt = String(template).replace(/\[USER_QUESTIONS\]/g, userQuery).replace(/\[QDRANT_RESULTS\]/g, searchCombined);
+    // choose model based on number of results and configured threshold
+    let chosenModel = modelPrimary;
+    let usedSecondary = false;
+    try {
+      const hitCount = normalized.length;
+      if (modelSecondary && hitCount > modelSwitchThreshold) {
+        chosenModel = modelSecondary;
+        usedSecondary = true;
+      }
+    } catch (e) {}
     const guard = 'QUY TẮC: Chỉ trả về câu trả lời ngắn gọn, trực tiếp và liên quan. KHÔNG lặp lại câu hỏi hoặc nội dung của các kết quả tìm kiếm.';
     prompt = guard + '\n\n' + prompt;
 
@@ -121,7 +133,7 @@ router.post('/', async (req, res) => {
 
       // send analysis event with titles ONLY (no ids, no query/requestId)
       const titles = (contents || []).map((c:any)=>({ title: c.title }));
-      res.write(`event: analysis\ndata: ${JSON.stringify({ titles, truncated })}\n\n`);
+      res.write(`event: analysis\ndata: ${JSON.stringify({ titles, truncated, used_secondary: usedSecondary })}\n\n`);
 
       // stream hits as titles only (no id/score/snippet)
       for (const n of normalized.slice(0, Number(topK) || 5)) {
@@ -138,10 +150,10 @@ router.post('/', async (req, res) => {
         const genUrlCandidates = [`${OLLAMA_HOST}/api/generate`, `${OLLAMA_HOST}/generate`];
         let genRes: any = null;
         for (const url of genUrlCandidates) {
-          try { genRes = await axios.post(url, { prompt, model, temperature, stream: true }, { responseType: 'stream', timeout: 0 }); if (genRes && genRes.data) break } catch (err) { genRes = null }
+          try { genRes = await axios.post(url, { prompt, model: chosenModel, temperature, stream: true }, { responseType: 'stream', timeout: 0 }); if (genRes && genRes.data) break } catch (err) { genRes = null }
         }
         if (!genRes || !genRes.data) {
-          finalAnswer = await generateText(prompt, model, Number(temperature) || 0, false);
+          finalAnswer = await generateText(prompt, chosenModel, Number(temperature) || 0, false);
         } else {
           const stream = genRes.data as any;
           let acc = '';
@@ -199,7 +211,7 @@ router.post('/', async (req, res) => {
           finalAnswer = acc;
         }
       } catch (genErr) {
-        try { finalAnswer = await generateText(prompt, model, Number(temperature) || 0, false) } catch (e) { finalAnswer = '' }
+        try { finalAnswer = await generateText(prompt, chosenModel, Number(temperature) || 0, false) } catch (e) { finalAnswer = '' }
       }
 
       function extractResponse(a: any): string {
@@ -230,7 +242,7 @@ router.post('/', async (req, res) => {
       const processedFinal = (typeof finalAnswer === 'string') ? parseStreamedText(finalAnswer) : finalAnswer
       const finalResponse = extractResponse(processedFinal);
 
-      const result = { response: finalResponse, used: { snippetsCount: snippets.length, topK: topK, charUsed: totalChars } };
+      const result = { response: finalResponse, used: { snippetsCount: snippets.length, topK: topK, charUsed: totalChars, used_secondary: usedSecondary } };
       res.write(`event: done\ndata: ${JSON.stringify(result)}\n\n`);
       res.end();
       return;
@@ -241,7 +253,7 @@ router.post('/', async (req, res) => {
       const result = { response: noResultsMsg, used: { snippetsCount: 0, topK: topK, charUsed: 0 } };
       return res.json(result);
     }
-    const answer = await generateText(prompt, model, Number(temperature) || 0, false);
+    const answer = await generateText(prompt, chosenModel, Number(temperature) || 0, false);
     function extractResponseNonStream(a: any): string {
       if (a === null || a === undefined) return '';
       if (typeof a === 'string') { try { const parsed = JSON.parse(a); return typeof parsed === 'string' ? parsed : JSON.stringify(parsed); } catch (e) { return a; } }
@@ -256,7 +268,7 @@ router.post('/', async (req, res) => {
       return String(a);
     }
     const finalResponse = extractResponseNonStream(answer);
-    const result = { response: finalResponse, used: { snippetsCount: snippets.length, topK: topK, charUsed: totalChars } };
+    const result = { response: finalResponse, used: { snippetsCount: snippets.length, topK: topK, charUsed: totalChars, used_secondary: usedSecondary } };
     res.json(result);
   } catch (e:any) {
     console.error('public chat error', e);

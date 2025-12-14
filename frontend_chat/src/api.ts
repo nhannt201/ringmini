@@ -21,7 +21,7 @@ export async function fetchChatSettings() {
     if (!r.ok) return null
     const d = await r.json()
     // Only pick safe fields
-    return { max_question_length: d?.max_question_length || d?.maxQuestionLength || 500 }
+    return { max_question_length: d?.max_question_length || d?.maxQuestionLength || 500, model_switch_threshold: Number(d?.model_switch_threshold ?? d?.modelSwitchThreshold ?? 5) }
   } catch {
     return null
   }

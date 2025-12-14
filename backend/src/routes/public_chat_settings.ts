@@ -9,6 +9,7 @@ router.get('/', async (req, res) => {
     const row = (rows as any[])[0] || {}
     const safe = {
       max_question_length: row.max_question_length ?? row.maxQuestionLength ?? 500,
+      model_switch_threshold: Number(row.model_switch_threshold ?? row.modelSwitchThreshold ?? 5)
     }
     res.json(safe)
   } catch (err:any) {

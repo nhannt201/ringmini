@@ -9,12 +9,17 @@ export default function Chat() {
   const [loading, setLoading] = useState(false)
   const [disabledUntil, setDisabledUntil] = useState<number | null>(null)
   const [maxQuestionLength, setMaxQuestionLength] = useState(500)
+  const [modelSwitchThreshold, setModelSwitchThreshold] = useState<number | null>(null)
+  const [streamElapsedSec, setStreamElapsedSec] = useState<number | null>(null)
   const containerRef = useRef<HTMLDivElement | null>(null)
+  const streamTimerRef = useRef<number | null>(null)
+  const currentSummIdRef = useRef<string | null>(null)
 
   useEffect(() => {
     (async ()=>{
       const s = await fetchChatSettings()
       if (s?.max_question_length) setMaxQuestionLength(s.max_question_length)
+      if (s?.model_switch_threshold !== undefined) setModelSwitchThreshold(Number(s.model_switch_threshold))
     })()
   }, [])
 
@@ -53,9 +58,9 @@ export default function Chat() {
 
     const controller = new AbortController()
     const TIMEOUT_MS = 300000
+    // start a fallback abort after TIMEOUT_MS; elapsed counter will start when summarizing event arrives
     const to = setTimeout(() => {
       try { controller.abort() } catch {}
-      setMessages(prev => [...prev, { role: 'assistant', text: 'Tóm tắt quá lâu — vui lòng thử lại sau' }])
     }, TIMEOUT_MS)
 
     try {
@@ -95,6 +100,7 @@ export default function Chat() {
             const parsed = data ? JSON.parse(data) : null
             if (ev === 'analysis') {
               const titles = parsed?.titles || []
+              // do not display truncation notice inside public bubble
               setMessages(prev => prev.map(msg => msg.id === analysisId ? ({ ...msg, meta: { ...msg.meta, titles } }) : msg))
             } else if (ev === 'summarizing') {
                 const summId = String(Date.now() + 1)
@@ -105,6 +111,13 @@ export default function Chat() {
                   // initialize summarizing bubble with placeholder text to avoid empty UI while streaming starts
                   return [...next, { id: summId, role: 'assistant', text: 'Đang tóm tắt...', meta: { stage: 'summarizing' } }]
                 })
+                // start elapsed counter for summarizing bubble
+                currentSummIdRef.current = summId
+                setStreamElapsedSec(0)
+                if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current) }
+                streamTimerRef.current = window.setInterval(() => {
+                  setStreamElapsedSec(prev => (prev === null ? 1 : prev + 1))
+                }, 1000)
             } else if (ev === 'stream') {
               const inner = parsed?.chunk ?? parsed
               if (inner) {
@@ -126,6 +139,12 @@ export default function Chat() {
               }
             } else if (ev === 'done') {
               const res = parsed
+              // stop elapsed timer and persist elapsed into bubble meta
+              const elapsed = streamElapsedSec ?? null
+              if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current); streamTimerRef.current = null }
+              setStreamElapsedSec(null)
+              const summId = currentSummIdRef.current
+              currentSummIdRef.current = null
               setMessages(prev => {
                 let found = false
                 const next = prev.map(pm => {
@@ -133,11 +152,12 @@ export default function Chat() {
                     found = true
                     const accumulated = (pm.text || '').trim()
                     const finalText = (res?.response && String(res.response).trim()) ? String(res.response) : (accumulated || 'Không có phản hồi')
-                    return { ...pm, text: finalText, meta: res?.used || {} }
+                    const newMeta = { ...(res?.used || {}), elapsedSec: elapsed }
+                    return { ...pm, text: finalText, meta: newMeta }
                   }
                   return pm
                 })
-                if (!found) return [...next, { id: String(Date.now() + 2), role: 'assistant', text: res?.response || 'Không có phản hồi', meta: res?.used || {} }]
+                if (!found) return [...next, { id: String(Date.now() + 2), role: 'assistant', text: res?.response || 'Không có phản hồi', meta: { ...(res?.used || {}), elapsedSec: elapsed } }]
                 return next
               })
             }
@@ -147,9 +167,13 @@ export default function Chat() {
         }
       }
     } catch (e: any) {
+      if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current); streamTimerRef.current = null }
+      setStreamElapsedSec(null)
       setMessages(m => [...m, { role: 'assistant', text: 'Lỗi khi gọi API: ' + (e?.message || String(e)) }])
     } finally {
       clearTimeout(to)
+      if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current); streamTimerRef.current = null }
+      setStreamElapsedSec(null)
       setLoading(false)
     }
   }
@@ -176,31 +200,50 @@ export default function Chat() {
         ) : null}
       </div>
 
-      <div ref={containerRef} className="chat-area">
-        {messages.map((m, i) => (
-          <div key={m.id || i} className={"bubble " + (m.role === 'user' ? 'user' : 'assistant')}>
-            <div style={{fontWeight:700, fontSize:12, marginBottom:6}}>{m.role === 'user' ? 'Bạn' : 'Trợ lý'}</div>
-            <div style={{whiteSpace:'pre-wrap'}}>
-              {m.text}
-              {/* Show analysis titles (sources) when present */}
-              {m.meta?.stage === 'analysis' && Array.isArray(m.meta?.titles) && m.meta.titles.length > 0 && (
-                <div style={{marginTop:8,fontSize:13,color:'#333'}}>
-                  <div style={{fontSize:12,color:'#555',marginBottom:6}}>Tìm kiếm — nguồn ({m.meta.titles.length} kết quả):</div>
-                  {m.meta.titles.map((t:any, idx:number) => (
-                    <div key={idx} style={{marginBottom:6}}>
-                      <div style={{fontWeight:700,fontSize:13}}>{idx+1}. {typeof t === 'string' ? t : (t.title || t)}</div>
-                    </div>
-                  ))}
+      <div ref={containerRef} className="chat-area" style={{flex: 1, overflowY: 'auto', paddingBottom: 8}}>
+        {messages.map((m, i) => {
+            const isAssistant = m.role === 'assistant'
+            return (
+              <div key={m.id || i} style={{display:'flex',flexDirection:'column',alignItems: isAssistant ? 'flex-end' : 'flex-start', gap:6}}>
+                <div className={"bubble " + (m.role === 'user' ? 'user' : 'assistant')}>
+                  <div style={{display:'flex',alignItems:'center',gap:8,fontWeight:700, fontSize:12, marginBottom:6}}>
+                    <div>{m.role === 'user' ? 'Bạn' : 'Trợ lý'}</div>
+                    {isAssistant && (
+                      (m.meta?.stage === 'summarizing' && m.id && m.id === currentSummIdRef.current) ? (
+                        <div style={{fontSize:12, color:'#0b7285'}}>({streamElapsedSec ?? 0}s)</div>
+                      ) : (m.meta?.elapsedSec != null ? (
+                        <div style={{fontSize:12, color:'#0b7285'}}>({m.meta.elapsedSec}s)</div>
+                      ) : null)
+                    )}
+                  </div>
+                  <div style={{whiteSpace:'pre-wrap'}}>
+                    {m.text}
+                    {/* Show analysis titles (sources) when present */}
+                    {m.meta?.stage === 'analysis' && Array.isArray(m.meta?.titles) && m.meta.titles.length > 0 && (
+                      <div style={{marginTop:8,fontSize:13,color:'#333'}}>
+                        <div style={{fontSize:12,color:'#555',marginBottom:6}}>Tìm kiếm — nguồn ({m.meta.titles.length} kết quả):</div>
+                         {m.meta.titles.map((t:any, idx:number) => (
+                          <div key={idx} style={{marginBottom:6}}>
+                            <div style={{fontWeight:700,fontSize:13}}>{idx+1}. {typeof t === 'string' ? t : (t.title || t)}</div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              )}
-            </div>
-          </div>
-        ))}
+              </div>
+            )
+        })}
       </div>
 
-      <div style={{display:'flex',gap:8,marginTop:8}}>
-        <input className="input" placeholder="Nhập câu hỏi..." value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{ if (e.key === 'Enter') send() }} />
-        <button className={"button " + (loading || !input.trim() ? 'disabled' : '')} onClick={send} disabled={loading || !input.trim()}> {loading ? 'Đang...' : 'Gửi'}</button>
+      
+
+      <div style={{display:'flex',gap:8,marginTop:8, alignItems: 'center'}}>
+        <input className="input" placeholder="Nhập câu hỏi..." value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{ if (e.key === 'Enter') send() }} style={{flex:1,minWidth:0}} />
+        <button style={{flex:'0 0 auto'}} className={"button " + (loading || !input.trim() ? 'disabled' : '')} onClick={send} disabled={loading || !input.trim()}> {loading ? 'Đang...' : 'Gửi'}</button>
+      </div>
+      <div style={{marginTop:12,fontSize:12,color:'#666',textAlign:'center'}}>
+        Nhẫn Mini là sản phẩm thử nghiệm xem trước — có thể còn sai sót. Vui lòng kiểm tra thông tin trước khi sử dụng.
       </div>
     </div>
   )
