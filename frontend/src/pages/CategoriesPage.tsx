@@ -69,22 +69,31 @@ export default function CategoriesPage(){
         <button onClick={()=>setShowCreate(true)} disabled={creating}>{creating ? 'Đang tạo...' : 'Tạo danh mục'}</button>
       </div>
 
-      {isLoading? <div>Loading...</div> : (
-        <table style={{width:'100%',borderCollapse:'collapse'}}>
-          <thead><tr><th>ID</th><th>Tên</th><th>Hành động</th></tr></thead>
-          <tbody>
-            {data?.map((d:any)=> (
-              <tr key={d.id}>
-                <td>{d.id}</td>
-                <td>{d.name}</td>
-                <td style={{display:'flex',gap:8}}>
-                  <button onClick={()=>{ setEditTarget(d); setEditName(d.name) }} disabled={editing}>{editing ? 'Đang...' : 'Sửa'}</button>
-                  <button onClick={()=>setDeleteTarget(d)} disabled={deleting}>{deleting ? 'Đang xóa...' : 'Xóa'}</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {isLoading ? (
+        <div>Loading...</div>
+      ) : (
+        <>
+          {(!data || data.length === 0) ? (
+            <div>Chưa có danh mục nào trong bộ sưu tập này.</div>
+          ) : (
+            <table style={{width:'100%',borderCollapse:'collapse'}}>
+              <thead><tr><th style={{width:80}}>ID</th><th>Tên</th><th style={{width:120}}>Số nội dung</th><th>Hành động</th></tr></thead>
+              <tbody>
+                {data?.map((d:any)=> (
+                  <tr key={d.id}>
+                    <td>{d.id}</td>
+                    <td>{d.name}</td>
+                    <td>{d.contents_count ?? d.count ?? '-'}</td>
+                    <td style={{display:'flex',gap:8}}>
+                      <button onClick={()=>{ setEditTarget(d); setEditName(d.name) }} disabled={editing}>{editing ? 'Đang...' : 'Sửa'}</button>
+                      <button onClick={()=>setDeleteTarget(d)} disabled={deleting}>{deleting ? 'Đang xóa...' : 'Xóa'}</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
       )}
 
       {showCreate && (

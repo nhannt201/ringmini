@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { embedText } from '@/services/ollama';
-import { searchVectors } from '@/services/qdrant';
+import { searchVectors, getCollectionInfo, chooseVectorName } from '@/services/qdrant';
 import pool from '@/db';
 
 const router = Router();
@@ -8,8 +8,17 @@ const router = Router();
 // POST /api/search
 // body: { collectionId: string, query: string, limit?: number, scoreThreshold?: number }
 router.post('/', async (req, res) => {
-  const { collectionId, query, limit = 40, scoreThreshold } = req.body;
-  if (!collectionId || !query) return res.status(400).json({ error: 'collectionId and query required' });
+  const { collectionId, collectionType, categoryId, query, limit = 40, scoreThreshold } = req.body || {};
+  // Debug: log incoming body and some headers to diagnose client 400 errors
+  try {
+    console.log('POST /api/search headers:', JSON.stringify(req.headers || {}));
+    console.log('POST /api/search body:', JSON.stringify(req.body || {}));
+  } catch (e) { /* noop */ }
+  if (!query) {
+    console.warn('POST /api/search missing query, returning 400');
+    try { console.log('Request headers for missing-query:', JSON.stringify(req.headers || {})); } catch (e) {}
+    return res.status(400).json({ error: 'query required' });
+  }
   const finalLimit = Math.min(40, Number(limit) || 40);
 
   // server-side sanitization and validation
@@ -29,14 +38,52 @@ router.post('/', async (req, res) => {
   if (!safeQuery || safeQuery.length < MIN_QUERY_LEN) return res.status(400).json({ error: `query must be at least ${MIN_QUERY_LEN} characters` });
 
   try {
-    // resolve collectionId -> collection.type (qdrant collection name)
-    const [cols] = await pool.query('SELECT type FROM collections WHERE id = ?', [collectionId]);
-    // @ts-ignore
-    const colRec = (cols as any[])[0];
-    const qName = colRec?.type || String(collectionId);
+    // resolve collectionType or collectionId -> collection.type (qdrant collection name)
+    let qName: string | null = null;
+    if (collectionType) {
+      qName = String(collectionType);
+    } else if (collectionId) {
+      const [cols] = await pool.query('SELECT type FROM collections WHERE id = ?', [collectionId]);
+      // @ts-ignore
+      const colRec = (cols as any[])[0];
+      qName = colRec?.type || null;
+    }
+    // fallback: pick first existing collection type if none provided/found
+    if (!qName) {
+      try {
+        const [rows] = await pool.query('SELECT type FROM collections LIMIT 1');
+        // @ts-ignore
+        const first = (rows as any[])[0];
+        qName = first?.type || null;
+        console.warn('POST /api/search: no collection provided, falling back to', qName);
+      } catch (e) {
+        console.warn('POST /api/search: no collection available to fall back to');
+      }
+    }
+    if (!qName) {
+      console.error('POST /api/search: unable to determine qdrant collection name');
+      return res.status(500).json({ error: 'no collection configured' });
+    }
     // embed & search using sanitized query
     const vector = await embedText(safeQuery);
-    const qres = await searchVectors(qName, vector, finalLimit, scoreThreshold);
+    // prefer 'vector_text' but fall back to any existing vector name
+    const info = await getCollectionInfo(qName);
+    try { console.log('qdrant collection info for', qName, JSON.stringify(info)) } catch(e){}
+    const vName = chooseVectorName(info, 'vector_text');
+    console.log('using vector name for search:', vName);
+    let qres: any = null
+    try {
+      qres = await searchVectors(qName, vector, finalLimit, scoreThreshold, vName);
+      if (!qres) {
+        return res.json([])
+      }
+    } catch (err:any) {
+      // If Qdrant reports missing vector name or bad input, return empty results to avoid 500 in UI
+      const msg = err?.response?.data || err?.message || ''
+      console.warn('qdrant search error, returning empty results to UI', msg)
+      try { console.log('qdrant error response headers:', JSON.stringify(err?.response?.headers || {})); } catch (e) {}
+      return res.json([])
+    }
     // qres.points maybe
     const hits = qres?.result || qres?.points || qres?.data || qres;
     // normalize to array of {id, score, payload}
@@ -45,19 +92,30 @@ router.post('/', async (req, res) => {
       for (const h of hits) {
         const id = h.id ?? h.payload?.content_id ?? h.payload?.id;
         const score = h.score ?? h.payload?.score ?? null;
-        const payload = h.payload ?? h;
+        let payload = h.payload ?? h ?? {};
+        if (typeof payload !== 'object' || payload === null) payload = { value: String(payload) };
+        // ensure common text fields exist so frontend copy buttons won't see undefined
+        payload.vector_text = payload.vector_text ?? payload.text ?? payload.content ?? payload.description ?? '';
         normalized.push({ id, score, payload });
       }
     } else if (hits?.hits) {
       for (const h of hits.hits) {
-        normalized.push({ id: h.id, score: h.score, payload: h.payload });
+        let payload = h.payload ?? {};
+        if (typeof payload !== 'object' || payload === null) payload = { value: String(payload) };
+        payload.vector_text = payload.vector_text ?? payload.text ?? payload.content ?? payload.description ?? '';
+        payload._rawHit = payload._rawHit || h;
+        normalized.push({ id: h.id, score: h.score, payload });
       }
     }
 
     const contentIds = normalized.map((n) => n.id).filter(Boolean);
     let contents: any[] = [];
     if (contentIds.length) {
-      const [rows] = await pool.query(`SELECT * FROM contents WHERE id IN (${contentIds.map(()=>'?').join(',')})`, contentIds);
+      // fetch contents and include category name
+      const params: any[] = [...contentIds];
+      let whereClause = `c.id IN (${contentIds.map(()=>'?').join(',')})`;
+      if (categoryId) { whereClause += ' AND c.category_id = ?'; params.push(categoryId); }
+      const [rows] = await pool.query(`SELECT c.*, cat.name AS category_name FROM contents c LEFT JOIN categories cat ON c.category_id = cat.id WHERE ${whereClause}`, params);
       // @ts-ignore
       contents = rows as any[];
     }
@@ -68,12 +126,14 @@ router.post('/', async (req, res) => {
       score: n.score,
       payload: n.payload,
       content: contents.find((c) => c.id === n.id) || null,
+      category_name: (contents.find((c) => c.id === n.id) || {}).category_name || null,
     }));
 
     res.json(results.slice(0, finalLimit));
-  } catch (e) {
+  } catch (e: any) {
     console.error('search error', e);
-    res.status(500).json({ error: 'search failed' });
+    const detail = e?.response?.data ? e.response.data : (e?.message?.toString?.() || String(e));
+    res.status(500).json({ error: 'search failed', detail });
   }
 });
 

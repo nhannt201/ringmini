@@ -7,6 +7,7 @@ import CategoriesPage from './pages/CategoriesPage.js'
 import ContentsPage from './pages/ContentsPage.js'
 import CreateContentPage from './pages/CreateContentPage.js'
 import ResearchPage from './pages/ResearchPage.js'
+import StatisticsPage from './pages/StatisticsPage'
 
 function Layout(){
   return (
@@ -32,6 +33,7 @@ export default function App(){
         <Route path="contents" element={<ContentsPage/>} />
         <Route path="contents/new" element={<CreateContentPage/>} />
         <Route path="research" element={<ResearchPage/>} />
+        <Route path="stats" element={<StatisticsPage/>} />
       </Route>
     </Routes>
   )

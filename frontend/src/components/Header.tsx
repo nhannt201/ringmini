@@ -2,6 +2,8 @@ import React from 'react'
 import { useQuery } from '@tanstack/react-query'
 import api from '@/api'
 import { useCollectionStore } from '@/stores/collectionStore'
+import useCategoryStore from '@/stores/categoryStore'
+import { toast } from 'react-hot-toast'
 
 export default function Header(){
   const { data: cols } = useQuery({
@@ -24,7 +26,9 @@ export default function Header(){
   const selectedId = useCollectionStore((s:any) => s.selectedId)
   const selected = useCollectionStore((s:any) => s.selected)
   const setSelectedByIdFromList = useCollectionStore((s:any) => s.setSelectedByIdFromList)
-  const setSelected = useCollectionStore((s:any) => s.setSelected)
+  const catSelectedId = useCategoryStore((s:any) => s.selectedId)
+  const setCatSelectedByIdFromList = useCategoryStore((s:any) => s.setSelectedByIdFromList)
+  const setCatSelected = useCategoryStore((s:any) => s.setSelected)
 
   // if no saved selection but collections exist, default to first; also try to resolve selected object
   React.useEffect(()=>{
@@ -41,18 +45,50 @@ export default function Header(){
     }
   }, [cols])
 
+  // fetch categories for current selected collection to populate category select
+  const { data: categories } = useQuery({
+    queryKey: ['categories', selected?.id || 'none'],
+    enabled: !!selected?.id,
+    queryFn: async ()=>{
+      const r = await api.get('/categories', { params: { collectionId: selected?.id } })
+      return r.data
+    }
+  })
+
+  React.useEffect(()=>{
+    if (Array.isArray(categories) && categories.length > 0){
+      if (!catSelectedId || catSelectedId === ''){
+        try{ setCatSelectedByIdFromList(String(categories[0].id), categories) }catch{}
+      } else {
+        try{ setCatSelectedByIdFromList(catSelectedId, categories) }catch{}
+      }
+    } else {
+      try{ useCategoryStore.getState().clearSelectedId() }catch{}
+    }
+  }, [categories])
+
   const hasCollections = Array.isArray(cols) && cols.length > 0
+  const totalContentsAll = Array.isArray(categories) && categories.length > 0 ? categories.reduce((s:any,c:any)=>s + (Number(c.contents_count||0)), 0) : (selected?.contents_count || 0)
 
   return (
     <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'8px 16px',borderBottom:'1px solid #eee'}}>
       <div style={{display:'flex',alignItems:'center',gap:12}}>
-        <h1 style={{margin:0,fontSize:18}}>ringmini</h1>
+        <div style={{width:0}} />
         <select value={selectedId} onChange={e=>{ try{ setSelectedByIdFromList(e.target.value, cols) }catch{} }} disabled={!hasCollections}>
           {!hasCollections ? (
             <option value="">-- Không có bộ sưu tập --</option>
           ) : null}
           {hasCollections && cols.map((c:any)=> (
             <option key={c.id} value={String(c.id)}>{c.name} ({c.type})</option>
+          ))}
+        </select>
+        <select value={catSelectedId} onChange={e=>{ try{ setCatSelectedByIdFromList(e.target.value, categories); toast.success('Đã lưu danh mục') }catch{} }} disabled={!selected || !Array.isArray(categories) || categories.length===0}>
+          <option value="">Tất cả {typeof totalContentsAll === 'number' ? `(${totalContentsAll})` : ''}</option>
+          {!selected || !Array.isArray(categories) || categories.length===0 ? (
+            <option value="">-- Không có danh mục --</option>
+          ) : null}
+          {Array.isArray(categories) && categories.map((c:any)=> (
+            <option key={c.id} value={String(c.id)}>{c.name} {typeof c.contents_count === 'number' ? `(${c.contents_count})` : ''}</option>
           ))}
         </select>
       </div>

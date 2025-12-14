@@ -1,5 +1,7 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import useCollectionStore from '@/stores/collectionStore'
+import useCategoryStore from '@/stores/categoryStore'
 import Modal from '@/components/Modal'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -8,9 +10,16 @@ import { toast } from 'react-hot-toast'
 
 export default function ContentsPage(){
   const selected = useCollectionStore((s:any) => s.selected)
+  const selectedCategory = useCategoryStore((s:any) => s.selected)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const initialPage = Number(searchParams.get('page') || '1') || 1
+  const [page, setPage] = useState<number>(initialPage)
+  const PAGE_SIZE = 20
   const qc = useQueryClient()
   const navigate = useNavigate()
   const [showEdit, setShowEdit] = useState<any|null>(null)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [confirmTarget, setConfirmTarget] = useState<number|null>(null)
 
   const { data: categories } = useQuery({
     queryKey: ['categories', selected?.id || 'none'],
@@ -21,11 +30,20 @@ export default function ContentsPage(){
     }
   })
 
+  const [searchText, setSearchText] = useState('')
+  useEffect(()=>{ setSearchParams((p)=>{ if (page>1) p.set('page',String(page)); else p.delete('page'); return p }) }, [page])
+
+  // reset page when collection or category changes
+  useEffect(()=>{ setPage(1); setSearchParams((p)=>{ p.delete('page'); return p }) }, [selected?.id, selectedCategory?.id])
+
   const { data, isLoading } = useQuery({
-    queryKey: ['contents', selected?.id || 'none'],
+    queryKey: ['contents', selected?.id || 'none', selectedCategory?.id || 'all', page, searchText],
     enabled: !!selected?.id,
     queryFn: async ()=>{
-      const r = await api.get('/contents', { params: { collectionId: selected?.id } })
+      const params: any = { collectionId: selected?.id, page, limit: PAGE_SIZE };
+      if (selectedCategory?.id) params.categoryId = selectedCategory.id;
+      if (searchText) params.q = searchText;
+      const r = await api.get('/contents', { params })
       return r.data as any[]
     }
   })
@@ -58,8 +76,9 @@ export default function ContentsPage(){
     <div>
       <h3>Nội dung</h3>
       <div>Bộ sưu tập đã chọn: <strong>{selected.name}</strong></div>
-      <div style={{marginTop:12, marginBottom:12}}>
+      <div style={{marginTop:12, marginBottom:12, display:'flex', gap:8, alignItems:'center'}}>
         <button onClick={()=>navigate('/contents/new')}>Tạo nội dung</button>
+        <input placeholder="Tìm nhanh" value={searchText} onChange={e=>setSearchText(e.target.value)} style={{width:320}} />
       </div>
 
       {isLoading? <div>Loading...</div> : (
@@ -74,7 +93,7 @@ export default function ContentsPage(){
                 <td style={{maxWidth:240,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{d.keywords || ''}</td>
                 <td style={{display:'flex',gap:8}}>
                   <button onClick={()=>{ setShowEdit(d); setEditForm({ id: d.id, title: d.title, content: d.content || '', category_id: d.category_id || '', keywords: d.keywords || '' }) }} disabled={editing}>{editing ? 'Đang...' : 'Sửa'}</button>
-                  <button onClick={()=>delMut.mutate(d.id)} disabled={deleting}>{deleting ? 'Đang xóa...' : 'Xóa'}</button>
+                  <button onClick={()=>{ setConfirmTarget(d.id); setConfirmOpen(true); }} disabled={deleting}>{deleting ? 'Đang xóa...' : 'Xóa'}</button>
                 </td>
               </tr>
             ))}
@@ -82,11 +101,17 @@ export default function ContentsPage(){
         </table>
       )}
 
+      <div style={{marginTop:12, display:'flex', gap:8, alignItems:'center'}}>
+        <button onClick={()=>setPage(p=>Math.max(1,p-1))} disabled={page<=1 || !data || data.length===0}>Prev</button>
+        <div>Page {page}</div>
+        <button onClick={()=>setPage(p=>p+1)} disabled={!data || data.length < PAGE_SIZE}>Next</button>
+      </div>
+
       {showEdit && (
         <Modal title="Sửa nội dung" onClose={()=>setShowEdit(null)} width={520} footer={(
           <div style={{display:'flex',justifyContent:'flex-end',gap:8}}>
             <button onClick={()=>setShowEdit(null)} disabled={editing}>Hủy</button>
-            <button disabled={!editForm.title || !editForm.category_id || editing} onClick={async ()=>{ try{ await editMut.mutateAsync({ id: editForm.id, payload: { collection_id: selected.id, category_id: editForm.category_id, title: editForm.title, content: editForm.content, keywords: editForm.keywords } }); setShowEdit(null) } finally{} }}>{editing ? 'Đang lưu...' : 'Lưu'}</button>
+            <button disabled={!editForm.title || !editForm.category_id || !editForm.keywords || editing} onClick={async ()=>{ try{ await editMut.mutateAsync({ id: editForm.id, payload: { collection_id: selected.id, category_id: editForm.category_id, title: editForm.title, content: editForm.content, keywords: editForm.keywords } }); setShowEdit(null) } finally{} }}>{editing ? 'Đang lưu...' : 'Lưu'}</button>
           </div>
         )}>
           <div style={{marginBottom:8}}>
@@ -105,6 +130,17 @@ export default function ContentsPage(){
             <textarea className="nice-textarea" placeholder="Nội dung" value={editForm.content} maxLength={CONTENT_MAX} onChange={e=>setEditForm({...editForm, content: e.target.value})} style={{width:'100%',height:120}} />
             <div className="textarea-counter">Ký tự: {editForm.content.length}/{CONTENT_MAX}</div>
           </div>
+        </Modal>
+      )}
+
+      {confirmOpen && (
+        <Modal title="Xác nhận xóa" onClose={()=>{ setConfirmOpen(false); setConfirmTarget(null) }} footer={(
+          <div style={{display:'flex',justifyContent:'flex-end',gap:8}}>
+            <button onClick={()=>{ setConfirmOpen(false); setConfirmTarget(null) }}>Hủy</button>
+            <button onClick={async ()=>{ try{ if (confirmTarget) await delMut.mutateAsync(confirmTarget); setConfirmOpen(false); setConfirmTarget(null); }catch{} }} disabled={deleting}>{deleting? 'Đang xóa...':'Xóa'}</button>
+          </div>
+        )}>
+          <div>Bạn chắc chắn muốn xóa nội dung id {confirmTarget}?</div>
         </Modal>
       )}
 

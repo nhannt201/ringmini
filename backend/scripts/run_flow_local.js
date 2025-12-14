@@ -31,10 +31,22 @@ function req(opts, body) {
     const catBody = JSON.stringify({ collection_id: created.id, name: 'Cat for Hinh anh 4' });
     const cat = await req({ hostname: 'localhost', port: 4000, path: '/api/categories', method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(catBody) } }, catBody);
     console.log('cat', cat.status, cat.body);
-    const catId = (cat.status === 201) ? JSON.parse(cat.body).id : null;
+    let catId = null;
+    if (cat.status === 201) {
+      catId = JSON.parse(cat.body).id;
+    } else {
+      // try fetch existing categories for the collection and find by name
+      try {
+        const cl = await req({ hostname: 'localhost', port: 4000, path: `/api/categories?collectionId=${created.id}`, method: 'GET' });
+        const catList = JSON.parse(cl.body || '[]');
+        const found = catList.find((x) => x.name === 'Cat for Hinh anh 4');
+        if (found) catId = found.id;
+        else if (Array.isArray(catList) && catList.length>0) catId = catList[0].id;
+      } catch (e) { /* ignore */ }
+    }
 
     console.log('POST /api/contents');
-    const contBody = JSON.stringify({ collection_id: created.id, category_id: catId, title: 'Tiêu đề', content: 'Nội dung test để tạo embedding' });
+    const contBody = JSON.stringify({ collection_id: created.id, category_id: catId, title: 'Tiêu đề', content: 'Nội dung test để tạo embedding', keywords: 'test,script' });
     const cont = await req({ hostname: 'localhost', port: 4000, path: '/api/contents', method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(contBody) } }, contBody);
     console.log('cont', cont.status, cont.body);
 

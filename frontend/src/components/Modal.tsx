@@ -10,7 +10,7 @@ type ModalProps = {
 
 export default function Modal({ title, children, footer, onClose, width = 420 }: ModalProps){
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay">
       <div className="modal-box" style={{ minWidth: typeof width === 'number' ? `${width}px` : width }} onClick={e=>e.stopPropagation()}>
         <div className="modal-header">
           {title ? <div className="modal-title">{title}</div> : <div />}

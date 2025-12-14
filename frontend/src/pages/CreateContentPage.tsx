@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import useCollectionStore from '@/stores/collectionStore'
+import useCategoryStore from '@/stores/categoryStore'
 import api from '@/api'
 import { toast } from 'react-hot-toast'
 import { useNavigate } from 'react-router-dom'
@@ -22,6 +23,9 @@ export default function CreateContentPage(){
   })
 
   const [form, setForm] = useState({ title: '', content: '', category_id: '', keywords: '' })
+  const catSelectedId = useCategoryStore((s:any) => s.selectedId)
+  const setCatSelectedByIdFromList = useCategoryStore((s:any) => s.setSelectedByIdFromList)
+
 
   // load draft
   useEffect(()=>{
@@ -30,6 +34,18 @@ export default function CreateContentPage(){
       if (raw) setForm(JSON.parse(raw))
     }catch{}
   }, [])
+
+  // when categories load, if no category in form, set default from category store or first category
+  useEffect(()=>{
+    if (!form.category_id) {
+      if (catSelectedId) {
+        // try resolve selected id into actual option
+        try{ setForm(f=>({ ...f, category_id: catSelectedId })) }catch{}
+      } else if (Array.isArray(categories) && categories.length>0) {
+        setForm(f=>({ ...f, category_id: String(categories[0].id) }))
+      }
+    }
+  }, [categories, catSelectedId])
 
   useEffect(()=>{
     try{ localStorage.setItem(DRAFT_KEY, JSON.stringify(form)) }catch{}
@@ -69,7 +85,7 @@ export default function CreateContentPage(){
           </div>
           <div style={{display:'flex',justifyContent:'flex-end',gap:8}}>
             <button onClick={()=>navigate('/contents')} disabled={creating}>Hủy</button>
-            <button disabled={!form.title || !form.category_id || creating} onClick={async ()=>{ await createMut.mutateAsync({ collection_id: selected.id, category_id: form.category_id, title: form.title, content: form.content, keywords: form.keywords }) }}>{creating ? 'Đang tạo...' : 'Tạo'}</button>
+            <button disabled={!form.title || !form.category_id || !form.keywords || creating} onClick={async ()=>{ await createMut.mutateAsync({ collection_id: selected.id, category_id: form.category_id, title: form.title, content: form.content, keywords: form.keywords }) }}>{creating ? 'Đang tạo...' : 'Tạo'}</button>
           </div>
         </div>
     </div>

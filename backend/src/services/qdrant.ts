@@ -18,6 +18,16 @@ export async function getCollectionInfo(name: string): Promise<QdrantCollectionI
   }
 }
 
+export function chooseVectorName(info: QdrantCollectionInfo | null, prefer = 'vector_text'){
+  if (!info) return prefer
+  // support multiple qdrant API shapes where vectors may be at different paths
+  const candidates: Record<string, any> | undefined = (info as any).vectors || (info as any).config?.params?.vectors || (info as any).result?.config?.params?.vectors;
+  if (!candidates) return prefer
+  if (candidates[prefer]) return prefer
+  const keys = Object.keys(candidates)
+  return keys.length ? keys[0] : prefer
+}
+
 export async function getCollectionVectorSize(name: string, vectorName = 'vector_text'): Promise<number | null> {
   const info = await getCollectionInfo(name);
   if (!info || !info.vectors) return null;
@@ -66,10 +76,106 @@ export async function deletePoint(collection: string, id: number | string) {
 }
 
 export async function searchVectors(collection: string, vector: number[], limit = 10, scoreThreshold?: number, vectorName = 'vector_text') {
-  const body: Record<string, unknown> = { vector, limit, vector_name: vectorName };
+  // Try multiple request shapes to accommodate different Qdrant API expectations
+  const url = `/collections/${encodeURIComponent(collection)}/points/search`;
+
+  const attempts: Array<{ body: Record<string, unknown>; desc: string }> = [];
+  // Try a shape that some Qdrant versions expect for named vectors:
+  // { vector: { name: '<vectorName>', vector: [...] }, limit, with_payload: true }
+  attempts.push({ body: { vector: { name: vectorName, vector }, limit, with_payload: true }, desc: 'vector.name+vector' });
+  // 2) common shape: vector, limit, vector_name
+  attempts.push({ body: { vector, limit, vector_name: vectorName, with_payload: true }, desc: 'vector + vector_name' });
+  // 3) named vector inside `vector` (other variants)
+  attempts.push({ body: { vector: { [vectorName]: vector }, limit, with_payload: true }, desc: 'named vector object' });
+  // 4) anonymous vector (use default collection vector)
+  attempts.push({ body: { vector, limit, with_payload: true }, desc: 'vector only' });
+
   if (scoreThreshold !== undefined && scoreThreshold !== null) {
-    body['filter'] = { must: [{ key: 'score', range: { gte: scoreThreshold } }] };
+    for (const a of attempts) {
+      a.body['score_threshold'] = Number(scoreThreshold);
+    }
   }
-  const res = await client.post(`/collections/${encodeURIComponent(collection)}/points/search`, body);
-  return res.data;
+
+  // remember which attempt shape worked for a collection to prefer it next time
+  const successfulShapeCache: Map<string, string> = (searchVectors as any)._shapeCache || new Map();
+  (searchVectors as any)._shapeCache = successfulShapeCache;
+  const cached = successfulShapeCache.get(collection);
+  if (cached) {
+    const idx = attempts.findIndex(a => a.desc === cached);
+    if (idx > 0) {
+      const [item] = attempts.splice(idx, 1);
+      attempts.unshift(item);
+    }
+  }
+
+  let lastErr: any = null;
+  for (const attempt of attempts) {
+    // if we have a cached working shape for this collection, prefer it
+    const cached = successfulShapeCache.get(collection);
+    if (cached && attempt.desc !== cached) {
+      // skip until we reach the cached one (we'll try others later on a miss)
+      // this keeps attempts deterministic but prefers known-good shape
+    }
+    try {
+      const res = await client.post(url, attempt.body as any);
+      // return raw data on success
+      try { console.debug('qdrant search succeeded with shape', attempt.desc); } catch(e){}
+      successfulShapeCache.set(collection, attempt.desc);
+      return res.data;
+    } catch (err: any) {
+      lastErr = err;
+      try { console.warn('qdrant search attempt failed', attempt.desc, err?.response?.data || err?.message || err); } catch(e){}
+      // try next shape
+    }
+  }
+  // if all attempts failed, throw the last error
+  // Fallback: fetch points and compute cosine similarity locally (handles named-vector mismatches)
+  try {
+    const points: any[] = await scrollPoints(collection, 1000, true);
+    // extract vectors under vectorName from each point
+    const hits: Array<{ id: any; score: number; payload: any }> = [];
+    const qVec = vector;
+    const qNorm = Math.sqrt(qVec.reduce((s, v) => s + v * v, 0));
+    for (const p of points) {
+      const vecObj = p.vector || p.result?.vector;
+      let pv: number[] | undefined = undefined;
+      if (vecObj) {
+        if (Array.isArray(vecObj[vectorName])) pv = vecObj[vectorName];
+        else if (Array.isArray(vecObj)) pv = vecObj as any;
+        else if (vecObj[vectorName]?.length) pv = vecObj[vectorName];
+      }
+      if (!pv) continue;
+      const dot = pv.reduce((s, v, i) => s + (v || 0) * (qVec[i] || 0), 0);
+      const pNorm = Math.sqrt(pv.reduce((s, v) => s + (v || 0) * (v || 0), 0));
+      const score = (pNorm && qNorm) ? (dot / (pNorm * qNorm)) : 0;
+      if (scoreThreshold !== undefined && score < (scoreThreshold as number)) continue;
+      // minimize payload to avoid circular refs and large vectors
+      const safePayload = p.payload ? JSON.parse(JSON.stringify(p.payload)) : {};
+      hits.push({ id: p.id, score, payload: safePayload });
+    }
+    // sort descending (higher cosine -> more similar)
+    hits.sort((a, b) => b.score - a.score);
+    return { result: hits.slice(0, limit) };
+  } catch (fallbackErr) {
+    throw lastErr || fallbackErr;
+  }
+}
+
+// Scroll points from a collection, optionally including vectors
+export async function scrollPoints(collection: string, limit = 100, with_vector = false) {
+  const url = `/collections/${encodeURIComponent(collection)}/points/scroll`;
+  const all: any[] = [];
+  let offset: any = null;
+  while (true) {
+    const body: any = { limit };
+    if (offset) body.offset = offset;
+    if (with_vector) body.with_vector = true;
+    const res = await client.post(url, body);
+    const pts = res.data?.result?.points || res.data?.points || [];
+    for (const p of pts) all.push(p);
+    const next = res.data?.result?.next_page_offset ?? res.data?.next_page_offset ?? null;
+    if (!next) break;
+    offset = next;
+  }
+  return all;
 }

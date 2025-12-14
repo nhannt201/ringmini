@@ -12,11 +12,11 @@ router.get('/', async (req, res) => {
 
   let rows: any[] = [];
   if (collectionId) {
-    const [r] = await pool.query('SELECT * FROM categories WHERE collection_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?', [collectionId, limit, offset]);
+    const [r] = await pool.query('SELECT c.*, (SELECT COUNT(*) FROM contents WHERE category_id = c.id) AS contents_count FROM categories c WHERE collection_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?', [collectionId, limit, offset]);
     // @ts-ignore
     rows = r as any[];
   } else {
-    const [r] = await pool.query('SELECT * FROM categories ORDER BY created_at DESC LIMIT ? OFFSET ?', [limit, offset]);
+    const [r] = await pool.query('SELECT c.*, (SELECT COUNT(*) FROM contents WHERE category_id = c.id) AS contents_count FROM categories c ORDER BY created_at DESC LIMIT ? OFFSET ?', [limit, offset]);
     // @ts-ignore
     rows = r as any[];
   }

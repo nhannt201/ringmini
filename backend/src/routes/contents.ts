@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import pool from '@/db';
 import { embedText } from '@/services/ollama';
-import { upsertPoint, deletePoint } from '@/services/qdrant';
+import { upsertPoint, deletePoint, getCollectionInfo, chooseVectorName } from '@/services/qdrant';
 
 const router = Router();
 
@@ -9,6 +9,7 @@ const router = Router();
 router.get('/', async (req, res) => {
   const collectionId = req.query.collectionId as string | undefined;
   const categoryId = req.query.categoryId as string | undefined;
+  const q = req.query.q as string | undefined;
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(20, Number(req.query.limit) || 20);
   const offset = (page - 1) * limit;
@@ -17,6 +18,7 @@ router.get('/', async (req, res) => {
   const params: any[] = [];
   if (collectionId) { where.push('collection_id = ?'); params.push(collectionId); }
   if (categoryId) { where.push('category_id = ?'); params.push(categoryId); }
+  if (q) { where.push('(title LIKE ? OR content LIKE ? OR keywords LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`); }
   const whereSql = where.length ? ('WHERE ' + where.join(' AND ')) : '';
   const sql = `SELECT * FROM contents ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`;
   params.push(limit, offset);
@@ -24,10 +26,28 @@ router.get('/', async (req, res) => {
   res.json(rows);
 });
 
+function sanitizeInput(s: any){
+  try{
+    return String(s || '')
+      .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+      .replace(/[\u0000-\u001F\u007F]+/g, '')
+      .replace(/[<>]/g, '')
+      .trim();
+  }catch{ return '' }
+}
+
 // POST create content
 router.post('/', async (req, res) => {
-  const { collection_id, category_id, title, content, keywords } = req.body;
-  if (!collection_id || !category_id || !title) return res.status(400).json({ error: 'collection_id, category_id and title required' });
+  let { collection_id, category_id, title, content, keywords } = req.body;
+  // sanitize inputs
+  title = sanitizeInput(title);
+  content = sanitizeInput(content);
+  if (Array.isArray(keywords)) {
+    keywords = keywords.map((k: any) => sanitizeInput(k)).filter(Boolean);
+  } else {
+    keywords = sanitizeInput(keywords);
+  }
+  if (!collection_id || !category_id || !title || !content || !keywords) return res.status(400).json({ error: 'collection_id, category_id, title, content and keywords required' });
   if (String(title).length > 180) return res.status(400).json({ error: 'title too long' });
   if (content && String(content).length > 2000) return res.status(400).json({ error: 'content too long' });
 
@@ -40,26 +60,31 @@ router.post('/', async (req, res) => {
 
   const conn = await pool.getConnection();
   try {
-    // normalize keywords: accept array or comma-separated string
-    let kwText: string | null = null
+    // normalize keywords: accept array or comma-separated string; always store as string
+    let kwText: string = ''
     if (Array.isArray(keywords)) kwText = keywords.join(',')
-    else if (keywords) kwText = String(keywords)
+    else kwText = String(keywords || '')
 
     const [r] = await conn.query('INSERT INTO contents (collection_id, category_id, title, content, keywords) VALUES (?, ?, ?, ?, ?)', [collection_id, category_id || null, title, content || null, kwText])
     // @ts-ignore
     const insertId = (r as any).insertId;
 
-    // create embedding and upsert into qdrant
+    // create embedding and upsert into qdrant (include keywords in embedding text)
     try {
-      const textForEmbed = `${title}\n${content || ''}`;
+      const textForEmbed = `${title}\n${kwText || ''}\n${content || ''}`;
       const vector = await embedText(textForEmbed);
       // find collection type to know qdrant collection name
       const [cols] = await conn.query('SELECT type FROM collections WHERE id = ?', [collection_id]);
       // @ts-ignore
       const colRec = (cols as any[])[0];
       const qName = colRec?.type || String(collection_id);
+      // determine vector name available in qdrant
+      const info = await getCollectionInfo(qName);
+      const vName = chooseVectorName(info, 'vector_text');
+      // log for debugging vector name/size issues
+      try { console.log('upsert creating point', { qName, vName, id: insertId, vectorLen: Array.isArray(vector) ? vector.length : null }) } catch(e){}
       // ensure category_id not null in payload
-      await upsertPoint(qName, { id: insertId, vector, payload: { collection_id, category_id, content_id: insertId, title, keywords: kwText } });
+      await upsertPoint(qName, { id: insertId, vector, payload: { collection_id, category_id, content_id: insertId, title, keywords: kwText } }, vName);
     } catch (e) {
       console.warn('embedding/upsert failed', e);
     }
@@ -73,14 +98,30 @@ router.post('/', async (req, res) => {
 // PUT update
 router.put('/:id', async (req, res) => {
   const { id } = req.params;
-  const { collection_id, category_id, title, content, keywords } = req.body;
+  let { collection_id, category_id, title, content, keywords } = req.body;
+  // sanitize
+  title = sanitizeInput(title);
+  content = sanitizeInput(content);
+  if (Array.isArray(keywords)) {
+    keywords = keywords.map((k: any) => sanitizeInput(k)).filter(Boolean);
+  } else {
+    keywords = sanitizeInput(keywords);
+  }
+  // require title/content/keywords to be present on update as well
+  if (!title || !content || !keywords) return res.status(400).json({ error: 'title, content and keywords required' });
   if (title && String(title).length > 180) return res.status(400).json({ error: 'title too long' });
   if (content && String(content).length > 2000) return res.status(400).json({ error: 'content too long' });
   const conn = await pool.getConnection();
   try {
-    let kwText: string | null = null
+    // fetch existing record to detect collection moves
+    const [existingRows] = await conn.query('SELECT id, collection_id FROM contents WHERE id = ?', [id]);
+    // @ts-ignore
+    if (!(existingRows as any[]).length) return res.status(404).json({ error: 'not found' });
+    // @ts-ignore
+    const existing = (existingRows as any[])[0];
+    let kwText: string = ''
     if (Array.isArray(keywords)) kwText = keywords.join(',')
-    else if (keywords) kwText = String(keywords)
+    else kwText = String(keywords || '')
 
     await conn.query('UPDATE contents SET collection_id = ?, category_id = ?, title = ?, content = ?, keywords = ? WHERE id = ?', [collection_id, category_id || null, title, content || null, kwText, id]);
 
@@ -92,13 +133,28 @@ router.put('/:id', async (req, res) => {
       // @ts-ignore
       if ((catRows2 as any[])[0].collection_id !== Number(collection_id)) return res.status(400).json({ error: 'category does not belong to collection' });
 
-      const textForEmbed = `${title || ''}\n${content || ''}`;
+      const textForEmbed = `${title || ''}\n${kwText || ''}\n${content || ''}`;
       const vector = await embedText(textForEmbed);
       const [cols] = await conn.query('SELECT type FROM collections WHERE id = ?', [collection_id]);
       // @ts-ignore
       const colRec = (cols as any[])[0];
       const qName = colRec?.type || String(collection_id);
-      await upsertPoint(qName, { id: Number(id), vector, payload: { collection_id, category_id, content_id: Number(id), title, keywords: kwText } });
+      const info = await getCollectionInfo(qName);
+      const vName = chooseVectorName(info, 'vector_text');
+      try { console.log('upsert updating point', { qName, vName, id: Number(id), vectorLen: Array.isArray(vector) ? vector.length : null }) } catch(e){}
+      await upsertPoint(qName, { id: Number(id), vector, payload: { collection_id, category_id, content_id: Number(id), title, keywords: kwText } }, vName);
+      // if collection changed, remove old point from previous collection
+      if (existing.collection_id && Number(existing.collection_id) !== Number(collection_id)) {
+        try {
+          const [oldCols] = await conn.query('SELECT type FROM collections WHERE id = ?', [existing.collection_id]);
+          // @ts-ignore
+          const oldRec = (oldCols as any[])[0];
+          const oldQ = oldRec?.type || String(existing.collection_id);
+          await deletePoint(oldQ, Number(id));
+        } catch (err) {
+          console.warn('failed to delete old qdrant point after move', err);
+        }
+      }
     } catch (e) {
       console.warn('embedding/upsert failed', e);
     }
