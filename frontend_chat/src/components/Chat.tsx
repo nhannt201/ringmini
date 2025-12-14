@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { postChat, fetchChatSettings } from '../api'
+import { isLikelyMarkdown, renderMarkdown } from '../utils/markdown'
 
 type Msg = { id?: string, role: 'user' | 'assistant', text: string, meta?: any }
 
@@ -216,19 +217,37 @@ export default function Chat() {
                       ) : null)
                     )}
                   </div>
-                  <div style={{whiteSpace:'pre-wrap'}}>
-                    {m.text}
+                  <div>
+                    {(() => {
+                      const finalText = m.text || ''
+                      const showMarkdown = (m.meta?.elapsedSec != null) && isLikelyMarkdown(finalText)
+                      return showMarkdown ? (
+                        <div dangerouslySetInnerHTML={{ __html: renderMarkdown(finalText) }} />
+                      ) : (
+                        <div style={{whiteSpace:'pre-wrap'}}>{finalText}</div>
+                      )
+                    })()}
+
                     {/* Show analysis titles (sources) when present */}
-                    {m.meta?.stage === 'analysis' && Array.isArray(m.meta?.titles) && m.meta.titles.length > 0 && (
-                      <div style={{marginTop:8,fontSize:13,color:'#333'}}>
-                        <div style={{fontSize:12,color:'#555',marginBottom:6}}>Tìm kiếm — nguồn ({m.meta.titles.length} kết quả):</div>
-                         {m.meta.titles.map((t:any, idx:number) => (
-                          <div key={idx} style={{marginBottom:6}}>
-                            <div style={{fontWeight:700,fontSize:13}}>{idx+1}. {typeof t === 'string' ? t : (t.title || t)}</div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                    {m.meta?.stage === 'analysis' && Array.isArray(m.meta?.titles) && m.meta.titles.length > 0 && (() => {
+                      const all = m.meta.titles as any[]
+                      const total = all.length
+                      const maxShow = 5
+                      const shown = all.slice(0, maxShow)
+                      return (
+                        <div style={{marginTop:8,fontSize:13,color:'#333'}}>
+                          <div style={{fontSize:12,color:'#555',marginBottom:6}}>Tìm kiếm — nguồn ({total} kết quả):</div>
+                          {shown.map((t:any, idx:number) => (
+                            <div key={idx} style={{marginBottom:6}}>
+                              <div style={{fontWeight:700,fontSize:13}}>{idx+1}. {typeof t === 'string' ? t : (t.title || t)}</div>
+                            </div>
+                          ))}
+                          {total > maxShow && (
+                            <div style={{marginTop:6,fontSize:13,color:'#555'}}>và {total - maxShow} kết quả khác</div>
+                          )}
+                        </div>
+                      )
+                    })()}
                   </div>
                 </div>
               </div>
