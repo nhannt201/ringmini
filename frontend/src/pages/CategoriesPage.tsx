@@ -23,27 +23,27 @@ export default function CategoriesPage(){
       const r = await api.post('/categories', { collection_id: selected?.id, name })
       return r.data
     },
-    onSuccess: ()=>{ qc.invalidateQueries({ queryKey:['categories', selected?.id || 'none'] }); toast.success('Tạo danh mục xong'); setShowCreate(false); setCreateName('') },
-    onError: (err:any)=>{ toast.error(err?.response?.data?.error || 'Tạo thất bại') }
+    onSuccess: ()=>{ qc.invalidateQueries({ queryKey:['categories', selected?.id || 'none'] }); toast.success('Tạo danh mục xong', { id: 'cat-create-success' }); setShowCreate(false); setCreateName('') },
+    onError: (err:any)=>{ toast.error(err?.response?.data?.error || 'Tạo thất bại', { id: 'cat-create-error' }) }
   })
 
   const editMut = useMutation({
     mutationFn: async ({id,name}:{id:number,name:string})=>{
       await api.put(`/categories/${id}`, { name })
     },
-    onSuccess: ()=>{ qc.invalidateQueries({ queryKey:['categories', selected?.id || 'none'] }); toast.success('Cập nhật xong') },
-    onError: ()=>toast.error('Cập nhật thất bại')
+    onSuccess: ()=>{ qc.invalidateQueries({ queryKey:['categories', selected?.id || 'none'] }); toast.success('Cập nhật xong', { id: 'cat-edit-success' }) },
+    onError: ()=>toast.error('Cập nhật thất bại', { id: 'cat-edit-error' })
   })
 
   const delMut = useMutation({
     mutationFn: async ({id,force}:{id:number,force?:boolean})=>{
       await api.delete(`/categories/${id}`, { params: force ? { force: true } : {} })
     },
-    onSuccess: ()=>{ qc.invalidateQueries({ queryKey:['categories', selected?.id || 'none'] }); toast.success('Xóa xong') },
+    onSuccess: ()=>{ qc.invalidateQueries({ queryKey:['categories', selected?.id || 'none'] }); toast.success('Xóa xong', { id: 'cat-delete-success' }) },
     onError: (err:any)=>{
       const requires = err?.response?.data?.requiresConfirm
-      if (requires) toast.error('Cần xác nhận xóa toàn bộ nội dung')
-      else toast.error('Xóa thất bại')
+      if (requires) toast.error('Cần xác nhận xóa toàn bộ nội dung', { id: 'cat-delete-requires-confirm' })
+      else toast.error('Xóa thất bại', { id: 'cat-delete-error' })
     }
   })
 
