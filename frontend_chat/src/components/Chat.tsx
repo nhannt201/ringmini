@@ -128,7 +128,19 @@ export default function Chat() {
                 const parts = s.split(/\r?\n/).map(l=>l).filter(Boolean)
                 let appended = ''
                 for (const line of parts) {
-                  try { const j = JSON.parse(line); appended += (j.response ?? j.text ?? (typeof j === 'string' ? j : '')) } catch { appended += line }
+                  try {
+                    const j = JSON.parse(line)
+                    if (j === null) {
+                      // ignore
+                    } else if (typeof j === 'object') {
+                      appended += (j.response ?? j.text ?? (typeof j === 'string' ? j : ''))
+                    } else {
+                      // primitive (number, boolean, string) — append its string form
+                      appended += String(j)
+                    }
+                  } catch {
+                    appended += line
+                  }
                 }
                 if (appended) setMessages(prev => prev.map(pm => {
                   if (pm.meta?.stage === 'summarizing') {
@@ -217,9 +229,9 @@ export default function Chat() {
                     <div>{m.role === 'user' ? 'Bạn' : 'Trợ lý'}</div>
                     {isAssistant && (
                       (m.meta?.stage === 'summarizing' && m.id && m.id === currentSummIdRef.current) ? (
-                        <div style={{fontSize:12, color:'#0b7285'}}>({streamElapsedSec ?? 0}s)</div>
+                        <div style={{fontSize:12, color:'#0b7285', marginLeft:8, marginRight:6}}>({streamElapsedSec ?? 0}s)</div>
                       ) : (m.meta?.elapsedSec != null ? (
-                        <div style={{fontSize:12, color:'#0b7285'}}>({m.meta.elapsedSec}s)</div>
+                        <div style={{fontSize:12, color:'#0b7285', marginLeft:8, marginRight:6}}>({m.meta.elapsedSec}s)</div>
                       ) : null)
                     )}
                   </div>
