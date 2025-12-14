@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import api from '@/api'
 import useCollectionStore from '@/stores/collectionStore'
 import useCategoryStore from '@/stores/categoryStore'
@@ -12,6 +12,7 @@ export default function ChatPage(){
   const [topK, setTopK] = useState(5)
   const [scoreThreshold, setScoreThreshold] = useState(0.05)
   const [maxQuestionLength, setMaxQuestionLength] = useState(500)
+  const containerRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(()=>{ (async ()=>{
     try{
@@ -22,6 +23,18 @@ export default function ChatPage(){
       setMaxQuestionLength(d.max_question_length || d.maxQuestionLength || 500)
     }catch(e){}
   })() }, [])
+
+  // Auto-scroll to bottom whenever messages change
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    // ensure scrolling after DOM update
+    try {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    } catch {
+      el.scrollTop = el.scrollHeight
+    }
+  }, [messages])
 
   async function send() {
     const q = (input || '').trim()
@@ -191,7 +204,7 @@ export default function ChatPage(){
         <label>Ngưỡng tin cậy: <input type="number" step="0.01" value={scoreThreshold} onChange={e=>setScoreThreshold(Number(e.target.value)||0)} style={{width:100}}/></label>
       </div>
 
-      <div style={{border:'1px solid #eee',padding:12,minHeight:240,maxHeight:480,overflow:'auto',display:'flex',flexDirection:'column',gap:12}}>
+      <div ref={containerRef} style={{border:'1px solid #eee',padding:12,minHeight:240,maxHeight:480,overflow:'auto',display:'flex',flexDirection:'column',gap:12}}>
         {messages.map((m,i)=> {
           const isUser = m.role === 'user'
           const stage = m.meta?.stage
@@ -239,6 +252,7 @@ export default function ChatPage(){
           )
         })}
       </div>
+
 
       <div style={{display:'flex',gap:8,marginTop:12,flexDirection:'column'}}>
         <div style={{flex:1, minWidth:0}}>
