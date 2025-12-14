@@ -104,15 +104,42 @@ export default function ChatPage(){
                 if (exists) return prev
                 // attach summarizingId to analysis meta for traceability
                 const next = prev.map(pm => pm.id === analysisId ? ({ ...pm, meta: { ...pm.meta, summarizingId: summId } }) : pm)
-                return [...next, { id: summId, role: 'assistant', text: 'Đang tóm tắt...', meta: { stage: 'summarizing' } }]
+                // create an empty summarizing bubble (we'll stream text into it)
+                return [...next, { id: summId, role: 'assistant', text: '', meta: { stage: 'summarizing' } }]
               })
+            } else if (ev === 'stream') {
+              // streaming chunk from LLM: expected shape { chunk: string }
+              const inner = parsed?.chunk ?? parsed
+              if (inner) {
+                // split lines and try to parse JSON per line; append any `response` or `text` fields
+                const s = String(inner||'')
+                const lines = s.split(/\r?\n/).map(l=>l).filter(Boolean)
+                let appended = ''
+                for (const line of lines) {
+                  try {
+                    const j = JSON.parse(line)
+                    appended += (j.response ?? j.text ?? (typeof j === 'string' ? j : ''))
+                  } catch (e) {
+                    // not JSON, append raw
+                    appended += line
+                  }
+                }
+                if (appended) {
+                  setMessages(prev => prev.map(pm => pm.meta?.stage === 'summarizing' ? ({ ...pm, text: (pm.text || '') + appended }) : pm))
+                }
+              }
             } else if (ev === 'done') {
               const res = parsed
-              // replace summarizing bubble with final assistant response
               setMessages(prev => {
                 let found = false
                 const next = prev.map(pm => {
-                  if (pm.meta?.stage === 'summarizing') { found = true; return { ...pm, text: res?.response || 'Không có phản hồi', meta: res?.used || {} } }
+                  if (pm.meta?.stage === 'summarizing') {
+                    found = true
+                    // prefer accumulated bubble text if server final response is empty
+                    const accumulated = (pm.text || '').trim()
+                    const finalText = (res?.response && String(res.response).trim()) ? String(res.response) : (accumulated || 'Không có phản hồi')
+                    return { ...pm, text: finalText, meta: res?.used || {} }
+                  }
                   return pm
                 })
                 if (!found) {
@@ -121,7 +148,21 @@ export default function ChatPage(){
                 return next
               })
             } else {
-              setMessages(m => [...m, { role: 'assistant', text: String(data || ''), meta: { stage: 'note' } }])
+              // if parsed contains a `chunk` field but event wasn't 'stream', handle it similarly
+              if (parsed && parsed.chunk) {
+                const s = String(parsed.chunk || '')
+                const lines = s.split(/\r?\n/).map(l=>l).filter(Boolean)
+                let appended = ''
+                for (const line of lines) {
+                  try { const j = JSON.parse(line); appended += (j.response ?? j.text ?? (typeof j === 'string' ? j : '')) } catch { appended += line }
+                }
+                if (appended) setMessages(prev => prev.map(pm => pm.meta?.stage === 'summarizing' ? ({ ...pm, text: (pm.text||'') + appended }) : pm))
+                else {
+                  // ignore unknown non-JSON notes to avoid clutter
+                }
+              } else {
+                // ignore plain data notes to avoid printing raw JSON chunks
+              }
             }
           } catch (err: any) {
             setMessages(m => [...m, { role: 'assistant', text: 'Lỗi khi xử lý stream: ' + err.message }])

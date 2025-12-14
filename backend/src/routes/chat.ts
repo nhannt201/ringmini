@@ -3,6 +3,8 @@ import pool from '@/db';
 import { embedText } from '@/services/ollama';
 import { searchVectors, getCollectionInfo, chooseVectorName } from '@/services/qdrant';
 import { generateText } from '@/services/ollama_gen';
+import axios from 'axios';
+import { OLLAMA_HOST } from '@/config';
 
 const router = Router();
 
@@ -162,8 +164,47 @@ router.post('/', async (req, res) => {
       // send summarizing event
       res.write(`event: summarizing\ndata: ${JSON.stringify({ status: 'summarizing' })}\n\n`);
 
-      // now call ollama generate (blocking) and stream done when complete
-      const answer = await generateText(prompt, model, Number(temperature) || 0, false);
+      // now call ollama generate with streaming and forward chunks to client
+      let finalAnswer: any = null
+      try {
+        const genUrlCandidates = [`${OLLAMA_HOST}/api/generate`, `${OLLAMA_HOST}/generate`]
+        let genRes: any = null
+        for (const url of genUrlCandidates) {
+          try {
+            genRes = await axios.post(url, { prompt, model, temperature, stream: true }, { responseType: 'stream', timeout: 0 })
+            if (genRes && genRes.data) break
+          } catch (err) {
+            genRes = null
+          }
+        }
+        if (!genRes || !genRes.data) {
+          // fallback to non-stream generate
+          finalAnswer = await generateText(prompt, model, Number(temperature) || 0, false);
+        } else {
+          const stream = genRes.data as any
+          const decoder = new (require('util').TextDecoder)('utf-8')
+          let acc = ''
+          stream.on('data', (chunk: any) => {
+            try {
+              const s = chunk instanceof Buffer ? chunk.toString('utf8') : String(chunk)
+              acc += s
+              // forward partial chunk to client as `stream` events
+              try { res.write(`event: stream\ndata: ${JSON.stringify({ chunk: s })}\n\n`) } catch (e) {}
+            } catch (e) {
+              // ignore
+            }
+          })
+          await new Promise<void>((resolve, reject) => {
+            stream.on('end', () => resolve())
+            stream.on('close', () => resolve())
+            stream.on('error', (err: any) => reject(err))
+          })
+          finalAnswer = acc
+        }
+      } catch (genErr) {
+        console.warn('streaming generate failed, falling back', genErr)
+        try { finalAnswer = await generateText(prompt, model, Number(temperature) || 0, false) } catch (e) { finalAnswer = '' }
+      }
       function extractResponse(a: any): string {
         if (a === null || a === undefined) return '';
         if (typeof a === 'string') {
@@ -179,7 +220,29 @@ router.post('/', async (req, res) => {
         }
         return String(a);
       }
-      const finalResponse = extractResponse(answer);
+      // If we streamed from Ollama, `finalAnswer` may be many JSON objects or lines; extract only textual `response`/`text` parts.
+      function parseStreamedText(raw: string): string {
+        try {
+          const lines = String(raw || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+          let out = ''
+          for (const ln of lines) {
+            try {
+              const j = JSON.parse(ln)
+              if (j.response) out += String(j.response)
+              else if (j.text) out += String(j.text)
+              else if (typeof j === 'string') out += j
+            } catch (e) {
+              // not JSON, append raw
+              out += ln
+            }
+          }
+          return out
+        } catch (e) {
+          return String(raw || '')
+        }
+      }
+      const processedFinal = (typeof finalAnswer === 'string') ? parseStreamedText(finalAnswer) : finalAnswer
+      const finalResponse = extractResponse(processedFinal);
 
       const result = {
         model,
