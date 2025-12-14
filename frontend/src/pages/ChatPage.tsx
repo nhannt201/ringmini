@@ -221,16 +221,13 @@ export default function ChatPage(){
                   {/* Analysis message: show only titles if present */}
                   {m.meta?.stage === 'analysis' && Array.isArray(m.meta?.titles) && m.meta.titles.length > 0 && (
                     <div style={{marginTop:8,fontSize:13,color:'#333'}}>
-                      <div style={{fontSize:12,color:'#555',marginBottom:6}}>Phân tích — nguồn:</div>
+                      <div style={{fontSize:12,color:'#555',marginBottom:6}}>Tìm kiếm — nguồn ({m.meta.titles.length} kết quả):</div>
                       {m.meta.titles.map((t:any, idx:number) => (
                         <div key={idx} style={{marginBottom:6}}>
                           <div style={{fontWeight:700,fontSize:13}}>{idx+1}. {typeof t === 'string' ? t : (t.title || t)}</div>
                         </div>
                       ))}
                     </div>
-                  )}
-                  {m.meta?.stage === 'analysis' && (
-                    <div style={{marginTop:8,fontSize:12,color:'#555'}}>Bên dưới là nguồn thông tin tham khảo</div>
                   )}
                   {/* Summarizing bubble shows its own message (handled as separate message objects) */}
                 </div>
