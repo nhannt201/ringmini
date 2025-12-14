@@ -24,7 +24,7 @@ export default function CategoriesPage(){
       return r.data
     },
     onSuccess: ()=>{ qc.invalidateQueries({ queryKey:['categories', selected?.id || 'none'] }); toast.success('Tạo danh mục xong'); setShowCreate(false); setCreateName('') },
-    onError: ()=>toast.error('Tạo thất bại')
+    onError: (err:any)=>{ toast.error(err?.response?.data?.error || 'Tạo thất bại') }
   })
 
   const editMut = useMutation({
@@ -100,7 +100,7 @@ export default function CategoriesPage(){
         <Modal title="Tạo danh mục mới" onClose={()=>setShowCreate(false)} footer={(
             <div style={{display:'flex',justifyContent:'flex-end',gap:8}}>
             <button onClick={()=>setShowCreate(false)} disabled={creating}>Hủy</button>
-            <button disabled={!createName || creating} onClick={async ()=>{ await createMut.mutateAsync(createName); setCreateName('') }}>{creating ? 'Đang tạo...' : 'Tạo'}</button>
+            <button disabled={!createName || creating} onClick={async ()=>{ try { await createMut.mutateAsync(createName); setCreateName('') } catch (err:any) { toast.error(err?.response?.data?.error || err?.message || 'Tạo thất bại') } }}>{creating ? 'Đang tạo...' : 'Tạo'}</button>
           </div>
         )}>
           <input placeholder="Tên danh mục" value={createName} onChange={e=>setCreateName(e.target.value)} style={{width:'100%',marginBottom:12}} />
