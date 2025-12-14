@@ -1,0 +1,263 @@
+import { Router } from 'express';
+import pool from '@/db';
+import { embedText } from '@/services/ollama';
+import { searchVectors, getCollectionInfo, chooseVectorName } from '@/services/qdrant';
+import { generateText } from '@/services/ollama_gen';
+import axios from 'axios';
+import { OLLAMA_HOST } from '@/config';
+
+const router = Router();
+
+// POST /api/public/chat
+// Public-safe chat: hides content, score and ids from search hits; only returns titles and assistant text.
+router.post('/', async (req, res) => {
+  const { query, collectionId, collectionType, categoryId } = req.body || {};
+  let { topK, scoreThreshold, temperature } = req.body || {};
+  if (!query || !String(query || '').trim()) return res.status(400).json({ error: 'query required' });
+  try {
+    const [sets] = await pool.query('SELECT * FROM chat_settings ORDER BY id DESC LIMIT 1');
+    // @ts-ignore
+    const setting = (sets as any[])[0] || {};
+    if (!topK) topK = setting.top_k || 5;
+    if (scoreThreshold === undefined || scoreThreshold === null) scoreThreshold = setting.score_threshold ?? 0.05;
+    if (temperature === undefined || temperature === null) temperature = 0;
+    const model = setting.model || 'gemma3:270m-it-qat';
+    const maxQuestionLength = Number(setting.max_question_length ?? setting.maxQuestionLength ?? 500);
+
+    if (String(query).length > maxQuestionLength) {
+      return res.status(400).json({ error: `query too long; max length is ${maxQuestionLength} characters` });
+    }
+
+    // determine qdrant collection name
+    let qName: string | null = null;
+    if (collectionType) qName = String(collectionType);
+    else if (collectionId) {
+      const [cols] = await pool.query('SELECT type FROM collections WHERE id = ?', [collectionId]);
+      // @ts-ignore
+      const colRec = (cols as any[])[0];
+      qName = colRec?.type || null;
+    }
+    if (!qName) {
+      const [rows] = await pool.query('SELECT type FROM collections LIMIT 1');
+      // @ts-ignore
+      const first = (rows as any[])[0];
+      qName = first?.type || null;
+    }
+    if (!qName) return res.status(500).json({ error: 'no collection configured' });
+
+    // embed
+    const vector = await embedText(String(query));
+    const info = await getCollectionInfo(qName);
+    const vName = chooseVectorName(info, 'vector_text');
+    const qres = await searchVectors(qName, vector, Number(topK) || 5, scoreThreshold, vName);
+    const hits = qres?.result || qres?.points || qres?.data || qres || [];
+    const normalized: any[] = [];
+    for (const h of hits) {
+      const id = h.id ?? h.payload?.content_id ?? h.payload?.id;
+      const score = h.score ?? h.payload?.score ?? null;
+      const payload = h.payload ?? {};
+      normalized.push({ id, score, payload });
+    }
+
+    const contentIds = normalized.map(n=>n.id).filter(Boolean);
+    let contents: any[] = [];
+    if (contentIds.length) {
+      const params: any[] = [...contentIds];
+      let whereClause = `c.id IN (${contentIds.map(()=>'?').join(',')})`;
+      if (categoryId) { whereClause += ' AND c.category_id = ?'; params.push(categoryId); }
+      const [rows] = await pool.query(`SELECT c.*, cat.name AS category_name FROM contents c LEFT JOIN categories cat ON c.category_id = cat.id WHERE ${whereClause}`, params);
+      // @ts-ignore
+      contents = rows as any[];
+    }
+
+    // build snippets for model input (server-side only) but do not expose them to client
+    const snippets: string[] = [];
+    let totalChars = 0;
+    const CHAR_LIMIT = 4500;
+    for (const n of normalized) {
+      if (snippets.length >= topK) break;
+      const c = contents.find((x:any)=>x.id === n.id);
+      const text = (c?.content || n.payload?.text || n.payload?.description || n.payload?.vector_text || '').toString().trim();
+      if (!text) continue;
+      const trimmed = text.replace(/\s+/g,' ').slice(0, CHAR_LIMIT);
+      if (totalChars + trimmed.length > CHAR_LIMIT) {
+        const remaining = CHAR_LIMIT - totalChars;
+        if (remaining > 0) {
+          snippets.push(trimmed.slice(0, remaining) + '...');
+          totalChars += remaining;
+        }
+        break;
+      }
+      snippets.push(trimmed);
+      totalChars += trimmed.length;
+    }
+
+    const searchCombined = snippets.map(s => String(s).trim()).filter(Boolean).map(s => `- ${s}`).join('\n');
+    const noResultsMsg = (setting.no_results_message || setting.noResultsMessage || 'Xin lỗi, tôi không thể tìm thấy thông tin liên quan đến yêu cầu của bạn vào lúc này. Vui lòng thử lại sau.');
+
+    let template = String(setting.template || 'Bạn là một trợ lý...\n\nCâu hỏi: [USER_QUESTIONS]\nKết quả tìm kiếm:\n[QDRANT_RESULTS]');
+    const normalizedTemplate = template.replace(/\[USER_QUESTIONS\]/g, '[USER_QUESTIONS]').replace(/\[QDRANT_RESULTS\]/g, '[QDRANT_RESULTS]');
+    template = normalizedTemplate;
+    let prompt = String(template).replace(/\[USER_QUESTIONS\]/g, String(query)).replace(/\[QDRANT_RESULTS\]/g, searchCombined);
+    const guard = 'QUY TẮC: Chỉ trả về câu trả lời ngắn gọn, trực tiếp và liên quan. KHÔNG lặp lại câu hỏi hoặc nội dung của các kết quả tìm kiếm.';
+    prompt = guard + '\n\n' + prompt;
+
+    if (req.body && req.body.stream) {
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Connection', 'keep-alive');
+      res.flushHeaders?.();
+
+      if (!snippets.length) {
+        const result = { response: noResultsMsg, used: { snippetsCount: 0, topK: topK, charUsed: 0 } };
+        res.write(`event: done\ndata: ${JSON.stringify(result)}\n\n`);
+        res.end();
+        return;
+      }
+
+      // send analysis event with titles ONLY (no ids, no query/requestId)
+      const titles = (contents || []).map((c:any)=>({ title: c.title }));
+      res.write(`event: analysis\ndata: ${JSON.stringify({ titles })}\n\n`);
+
+      // stream hits as titles only (no id/score/snippet)
+      for (const n of normalized.slice(0, Number(topK) || 5)) {
+        const c = contents.find((x:any)=>x.id === n.id) || {};
+        const hit = { title: c?.title || n.payload?.title || null };
+        res.write(`event: hits\ndata: ${JSON.stringify({ hit })}\n\n`);
+        try { await new Promise(r=>setTimeout(r,20)); } catch {}
+      }
+
+      res.write(`event: summarizing\ndata: ${JSON.stringify({ status: 'summarizing' })}\n\n`);
+
+      let finalAnswer: any = null;
+      try {
+        const genUrlCandidates = [`${OLLAMA_HOST}/api/generate`, `${OLLAMA_HOST}/generate`];
+        let genRes: any = null;
+        for (const url of genUrlCandidates) {
+          try { genRes = await axios.post(url, { prompt, model, temperature, stream: true }, { responseType: 'stream', timeout: 0 }); if (genRes && genRes.data) break } catch (err) { genRes = null }
+        }
+        if (!genRes || !genRes.data) {
+          finalAnswer = await generateText(prompt, model, Number(temperature) || 0, false);
+        } else {
+          const stream = genRes.data as any;
+          let acc = '';
+          function sanitizeChunk(s: string) {
+            try {
+              const lines = String(s || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+              let out = ''
+              for (const ln of lines) {
+                let parsed: any = null
+                try { parsed = JSON.parse(ln) } catch { parsed = ln }
+                // if parsed is a JSON-encoded string, attempt to decode repeatedly
+                let safetyGuard = 0
+                while (typeof parsed === 'string' && safetyGuard < 5) {
+                  try { parsed = JSON.parse(parsed); } catch { break }
+                  safetyGuard++
+                }
+                if (parsed && typeof parsed === 'object') {
+                  // prefer explicit response/text fields
+                  if (typeof parsed.response === 'string' && parsed.response.trim()) out += parsed.response
+                  else if (typeof parsed.text === 'string' && parsed.text.trim()) out += parsed.text
+                  else if (typeof parsed.chunk === 'string' && parsed.chunk.trim()) {
+                    // nested chunk: recurse
+                    out += sanitizeChunk(parsed.chunk)
+                  } else {
+                    // no textual fields found — skip to avoid leaking internal metadata
+                  }
+                } else if (typeof parsed === 'string') {
+                  // skip numeric-heavy fragments or internal metadata fragments
+                  const numericLike = /^[-\d,\s\[\]]+$/.test(parsed)
+                  const manyCommas = (parsed.match(/,/g) || []).length > 30
+                  const containsMetaKeys = /\b(context|total_duration|prompt_eval|eval_count|load_duration)\b/i.test(parsed)
+                  if (numericLike || manyCommas || containsMetaKeys) {
+                    // skip potentially sensitive numeric/vector fragments
+                  } else {
+                    out += parsed
+                  }
+                }
+              }
+              return out
+            } catch (e) {
+              return ''
+            }
+          }
+          stream.on('data', (chunk: any) => {
+            try {
+              const s = chunk instanceof Buffer ? chunk.toString('utf8') : String(chunk);
+              acc += s;
+              const extracted = sanitizeChunk(s)
+              if (extracted && extracted.length > 0) {
+                try { res.write(`event: stream\ndata: ${JSON.stringify({ chunk: extracted })}\n\n`) } catch (e) {}
+              }
+            } catch (e) {}
+          })
+          await new Promise<void>((resolve, reject) => { stream.on('end', () => resolve()); stream.on('close', () => resolve()); stream.on('error', (err: any) => reject(err)); })
+          finalAnswer = acc;
+        }
+      } catch (genErr) {
+        try { finalAnswer = await generateText(prompt, model, Number(temperature) || 0, false) } catch (e) { finalAnswer = '' }
+      }
+
+      function extractResponse(a: any): string {
+        if (a === null || a === undefined) return '';
+        if (typeof a === 'string') {
+          try { const parsed = JSON.parse(a); return extractResponse(parsed); } catch (e) { return a; }
+        }
+        if (Array.isArray(a)) { return a.map(item => typeof item === 'string' ? item : JSON.stringify(item)).join('\n'); }
+        if (typeof a === 'object') {
+          if (typeof a.response === 'string') return a.response;
+          if (typeof a.text === 'string') return a.text;
+          if (Array.isArray(a.generations) && a.generations[0]?.text) return a.generations[0].text;
+          if (Array.isArray(a.results) && a.results[0]?.text) return a.results[0].text;
+          try { return JSON.stringify(a); } catch { return String(a); }
+        }
+        return String(a);
+      }
+      function parseStreamedText(raw: string): string {
+        try {
+          const lines = String(raw || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+          let out = ''
+          for (const ln of lines) {
+            try { const j = JSON.parse(ln); if (j.response) out += String(j.response); else if (j.text) out += String(j.text); else if (typeof j === 'string') out += j } catch { out += ln }
+          }
+          return out
+        } catch (e) { return String(raw || '') }
+      }
+      const processedFinal = (typeof finalAnswer === 'string') ? parseStreamedText(finalAnswer) : finalAnswer
+      const finalResponse = extractResponse(processedFinal);
+
+      const result = { response: finalResponse, used: { snippetsCount: snippets.length, topK: topK, charUsed: totalChars } };
+      res.write(`event: done\ndata: ${JSON.stringify(result)}\n\n`);
+      res.end();
+      return;
+    }
+
+    // non-streaming: return only final response and used metadata (no rawHits or snippets)
+    if (!snippets.length) {
+      const result = { response: noResultsMsg, used: { snippetsCount: 0, topK: topK, charUsed: 0 } };
+      return res.json(result);
+    }
+    const answer = await generateText(prompt, model, Number(temperature) || 0, false);
+    function extractResponseNonStream(a: any): string {
+      if (a === null || a === undefined) return '';
+      if (typeof a === 'string') { try { const parsed = JSON.parse(a); return typeof parsed === 'string' ? parsed : JSON.stringify(parsed); } catch (e) { return a; } }
+      if (Array.isArray(a)) return a.map(item => typeof item === 'string' ? item : JSON.stringify(item)).join('\n');
+      if (typeof a === 'object') {
+        if (typeof a.response === 'string') return a.response;
+        if (typeof a.text === 'string') return a.text;
+        if (Array.isArray(a.generations) && a.generations[0]?.text) return a.generations[0].text;
+        if (Array.isArray(a.results) && a.results[0]?.text) return a.results[0].text;
+        try { return JSON.stringify(a); } catch { return String(a); }
+      }
+      return String(a);
+    }
+    const finalResponse = extractResponseNonStream(answer);
+    const result = { response: finalResponse, used: { snippetsCount: snippets.length, topK: topK, charUsed: totalChars } };
+    res.json(result);
+  } catch (e:any) {
+    console.error('public chat error', e);
+    res.status(500).json({ error: 'chat failed', detail: e?.message || String(e) });
+  }
+});
+
+export default router;

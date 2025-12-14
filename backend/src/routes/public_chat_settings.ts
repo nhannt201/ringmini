@@ -1,0 +1,19 @@
+import { Router } from 'express'
+import pool from '@/db'
+
+const router = Router()
+
+router.get('/', async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM chat_settings ORDER BY id DESC LIMIT 1') as any
+    const row = (rows as any[])[0] || {}
+    const safe = {
+      max_question_length: row.max_question_length ?? row.maxQuestionLength ?? 500,
+    }
+    res.json(safe)
+  } catch (err:any) {
+    res.status(500).json({ error: 'failed', detail: err?.message || String(err) })
+  }
+})
+
+export default router

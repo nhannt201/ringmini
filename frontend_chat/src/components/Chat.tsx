@@ -1,0 +1,207 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { postChat, fetchChatSettings } from '../api'
+
+type Msg = { id?: string, role: 'user' | 'assistant', text: string, meta?: any }
+
+export default function Chat() {
+  const [messages, setMessages] = useState<Msg[]>([])
+  const [input, setInput] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [disabledUntil, setDisabledUntil] = useState<number | null>(null)
+  const [maxQuestionLength, setMaxQuestionLength] = useState(500)
+  const containerRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    (async ()=>{
+      const s = await fetchChatSettings()
+      if (s?.max_question_length) setMaxQuestionLength(s.max_question_length)
+    })()
+  }, [])
+
+  // simple rate-limit: no more than 1 message every 1500ms, and track per-minute cap
+  const recentSends = useRef<number[]>([])
+
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    try { el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }) } catch { el.scrollTop = el.scrollHeight }
+  }, [messages])
+
+  function canSend() {
+    const now = Date.now()
+    if (disabledUntil && now < disabledUntil) return false
+    // per-minute cap 20 messages
+    recentSends.current = recentSends.current.filter(t => now - t < 60_000)
+    if (recentSends.current.length >= 20) return false
+    return true
+  }
+
+  async function send() {
+    const q = (input || '').trim()
+    if (!q) return
+    if (q.length > maxQuestionLength) {
+      setMessages(m => [...m, { role: 'assistant', text: `Câu hỏi quá dài (tối đa ${maxQuestionLength} ký tự)` }])
+      return
+    }
+    if (!canSend()) return
+
+    recentSends.current.push(Date.now())
+    setDisabledUntil(Date.now() + 1500)
+    setMessages(m => [...m, { role: 'user', text: q }])
+    setInput('')
+    setLoading(true)
+
+    const controller = new AbortController()
+    const TIMEOUT_MS = 300000
+    const to = setTimeout(() => {
+      try { controller.abort() } catch {}
+      setMessages(prev => [...prev, { role: 'assistant', text: 'Tóm tắt quá lâu — vui lòng thử lại sau' }])
+    }, TIMEOUT_MS)
+
+    try {
+      const resp = await postChat({ query: q, stream: true }, controller.signal)
+      if (!resp.ok) {
+        const txt = await resp.text()
+        throw new Error('stream failed: ' + txt)
+      }
+
+      const reader = resp.body?.getReader()
+      if (!reader) throw new Error('no stream')
+      const dec = new TextDecoder()
+      let buf = ''
+
+      // create analysis bubble
+      const analysisId = String(Date.now())
+      setMessages(prev => [...prev, { id: analysisId, role: 'assistant', text: `Đang tìm kiếm thông tin cho câu hỏi...`, meta: { stage: 'analysis', titles: [] } }])
+
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        if (value) buf += dec.decode(value, { stream: true })
+
+        let idx
+        while ((idx = buf.indexOf('\n\n')) !== -1) {
+          const chunk = buf.slice(0, idx).trim()
+          buf = buf.slice(idx + 2)
+          if (!chunk) continue
+          const lines = chunk.split('\n')
+          let ev = 'message'
+          let data = ''
+          for (const L of lines) {
+            if (L.startsWith('event:')) ev = L.replace('event:', '').trim()
+            else if (L.startsWith('data:')) data += L.replace('data:', '').trim()
+          }
+          try {
+            const parsed = data ? JSON.parse(data) : null
+            if (ev === 'analysis') {
+              const titles = parsed?.titles || []
+              setMessages(prev => prev.map(msg => msg.id === analysisId ? ({ ...msg, meta: { ...msg.meta, titles } }) : msg))
+            } else if (ev === 'summarizing') {
+                const summId = String(Date.now() + 1)
+                setMessages(prev => {
+                  const exists = prev.some(pm => pm.meta?.stage === 'summarizing')
+                  if (exists) return prev
+                  const next = prev.map(pm => pm.id === analysisId ? ({ ...pm, meta: { ...pm.meta, summarizingId: summId } }) : pm)
+                  // initialize summarizing bubble with placeholder text to avoid empty UI while streaming starts
+                  return [...next, { id: summId, role: 'assistant', text: 'Đang tóm tắt...', meta: { stage: 'summarizing' } }]
+                })
+            } else if (ev === 'stream') {
+              const inner = parsed?.chunk ?? parsed
+              if (inner) {
+                const s = String(inner||'')
+                const parts = s.split(/\r?\n/).map(l=>l).filter(Boolean)
+                let appended = ''
+                for (const line of parts) {
+                  try { const j = JSON.parse(line); appended += (j.response ?? j.text ?? (typeof j === 'string' ? j : '')) } catch { appended += line }
+                }
+                if (appended) setMessages(prev => prev.map(pm => {
+                  if (pm.meta?.stage === 'summarizing') {
+                    const placeholder = 'Đang tóm tắt...'
+                    const current = pm.text || ''
+                    const newText = current === placeholder ? appended : (current + appended)
+                    return { ...pm, text: newText }
+                  }
+                  return pm
+                }))
+              }
+            } else if (ev === 'done') {
+              const res = parsed
+              setMessages(prev => {
+                let found = false
+                const next = prev.map(pm => {
+                  if (pm.meta?.stage === 'summarizing') {
+                    found = true
+                    const accumulated = (pm.text || '').trim()
+                    const finalText = (res?.response && String(res.response).trim()) ? String(res.response) : (accumulated || 'Không có phản hồi')
+                    return { ...pm, text: finalText, meta: res?.used || {} }
+                  }
+                  return pm
+                })
+                if (!found) return [...next, { id: String(Date.now() + 2), role: 'assistant', text: res?.response || 'Không có phản hồi', meta: res?.used || {} }]
+                return next
+              })
+            }
+          } catch (err: any) {
+            setMessages(m => [...m, { role: 'assistant', text: 'Lỗi khi xử lý stream: ' + err.message }])
+          }
+        }
+      }
+    } catch (e: any) {
+      setMessages(m => [...m, { role: 'assistant', text: 'Lỗi khi gọi API: ' + (e?.message || String(e)) }])
+    } finally {
+      clearTimeout(to)
+      setLoading(false)
+    }
+  }
+
+  function newChat() {
+    setMessages([])
+  }
+
+  return (
+    <div className="chat-shell">
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+        <div style={{fontWeight:700}}>Nhẫn Mini</div>
+        <div>
+          <button className="button" onClick={newChat}>Tạo chat mới</button>
+        </div>
+      </div>
+
+      <div className="center-greet">
+        {messages.length === 0 ? (
+          <div>
+            <h2>Xin chào, mình là Nhẫn Mini</h2>
+            <div>Mình có thể giúp gì cho bạn?</div>
+          </div>
+        ) : null}
+      </div>
+
+      <div ref={containerRef} className="chat-area">
+        {messages.map((m, i) => (
+          <div key={m.id || i} className={"bubble " + (m.role === 'user' ? 'user' : 'assistant')}>
+            <div style={{fontWeight:700, fontSize:12, marginBottom:6}}>{m.role === 'user' ? 'Bạn' : 'Trợ lý'}</div>
+            <div style={{whiteSpace:'pre-wrap'}}>
+              {m.text}
+              {/* Show analysis titles (sources) when present */}
+              {m.meta?.stage === 'analysis' && Array.isArray(m.meta?.titles) && m.meta.titles.length > 0 && (
+                <div style={{marginTop:8,fontSize:13,color:'#333'}}>
+                  <div style={{fontSize:12,color:'#555',marginBottom:6}}>Tìm kiếm — nguồn ({m.meta.titles.length} kết quả):</div>
+                  {m.meta.titles.map((t:any, idx:number) => (
+                    <div key={idx} style={{marginBottom:6}}>
+                      <div style={{fontWeight:700,fontSize:13}}>{idx+1}. {typeof t === 'string' ? t : (t.title || t)}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{display:'flex',gap:8,marginTop:8}}>
+        <input className="input" placeholder="Nhập câu hỏi..." value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{ if (e.key === 'Enter') send() }} />
+        <button className={"button " + (loading || !input.trim() ? 'disabled' : '')} onClick={send} disabled={loading || !input.trim()}> {loading ? 'Đang...' : 'Gửi'}</button>
+      </div>
+    </div>
+  )
+}
