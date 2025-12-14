@@ -14,6 +14,7 @@ export default function Chat() {
   const [streamElapsedSec, setStreamElapsedSec] = useState<number | null>(null)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const streamTimerRef = useRef<number | null>(null)
+  const currentSummStartRef = useRef<number | null>(null)
   const currentSummIdRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -114,6 +115,7 @@ export default function Chat() {
                 })
                 // start elapsed counter for summarizing bubble
                 currentSummIdRef.current = summId
+                currentSummStartRef.current = Date.now()
                 setStreamElapsedSec(0)
                 if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current) }
                 streamTimerRef.current = window.setInterval(() => {
@@ -140,12 +142,14 @@ export default function Chat() {
               }
             } else if (ev === 'done') {
               const res = parsed
-              // stop elapsed timer and persist elapsed into bubble meta
-              const elapsed = streamElapsedSec ?? null
+              // compute elapsed based on start time (more reliable) and persist into bubble meta
+              const start = currentSummStartRef.current
+              const computed = start ? Math.round((Date.now() - start) / 1000) : (streamElapsedSec ?? null)
+              const elapsed = computed
               if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current); streamTimerRef.current = null }
-              setStreamElapsedSec(null)
               const summId = currentSummIdRef.current
               currentSummIdRef.current = null
+              currentSummStartRef.current = null
               setMessages(prev => {
                 let found = false
                 const next = prev.map(pm => {
@@ -161,6 +165,8 @@ export default function Chat() {
                 if (!found) return [...next, { id: String(Date.now() + 2), role: 'assistant', text: res?.response || 'Không có phản hồi', meta: { ...(res?.used || {}), elapsedSec: elapsed } }]
                 return next
               })
+              // stop showing live streamElapsedSec after we've persisted it
+              setStreamElapsedSec(null)
             }
           } catch (err: any) {
             setMessages(m => [...m, { role: 'assistant', text: 'Lỗi khi xử lý stream: ' + err.message }])
