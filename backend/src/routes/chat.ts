@@ -118,6 +118,9 @@ router.post('/', async (req, res) => {
     let prompt = String(template);
     prompt = prompt.replace(/\[USER_QUESTIONS\]/g, String(query));
     prompt = prompt.replace(/\[QDRANT_RESULTS\]/g, searchCombined);
+    // guard: enforce concise-only output and forbid repeating question or search results
+    const guard = 'QUY TẮC: Chỉ trả về câu trả lời ngắn gọn, trực tiếp và liên quan. KHÔNG lặp lại câu hỏi hoặc nội dung của các kết quả tìm kiếm, KHÔNG chèn nhãn hoặc trích dẫn. Trả về tối đa một câu hoặc một đoạn rất ngắn.';
+    prompt = guard + '\n\n' + prompt;
 
     // support optional streaming via SSE if requested
     if (req.body && req.body.stream) {
