@@ -85,8 +85,9 @@ export default function ChatPage(){
             const parsed = data ? JSON.parse(data) : null
             if (ev === 'analysis') {
               const titles = parsed?.titles || []
-              setMessages(prev => prev.map(msg => msg.id === analysisId ? ({ ...msg, meta: { ...msg.meta, titles, hits: msg.meta?.hits || [], summarizing: false } }) : msg))
+              setMessages(prev => prev.map(msg => msg.id === analysisId ? ({ ...msg, meta: { ...msg.meta, titles } }) : msg))
             } else if (ev === 'hits') {
+              // ignore detailed hit snippets in UI; keep hits in meta if needed
               const hit = parsed?.hit
               if (hit) {
                 setMessages(prev => prev.map(msg => {
@@ -96,12 +97,29 @@ export default function ChatPage(){
                 }))
               }
             } else if (ev === 'summarizing') {
-              // collapse the results preview and show a clear summarizing header
-              setMessages(prev => prev.map(msg => msg.id === analysisId ? ({ ...msg, text: 'Đang tóm tắt...', meta: { ...msg.meta, summarizing: true, collapsed: true, stage: 'summarizing' } }) : msg))
+              // create a separate summarizing bubble if not already present
+              const summId = String(Date.now() + 1)
+              setMessages(prev => {
+                const exists = prev.some(pm => pm.meta?.stage === 'summarizing')
+                if (exists) return prev
+                // attach summarizingId to analysis meta for traceability
+                const next = prev.map(pm => pm.id === analysisId ? ({ ...pm, meta: { ...pm.meta, summarizingId: summId } }) : pm)
+                return [...next, { id: summId, role: 'assistant', text: 'Đang tóm tắt...', meta: { stage: 'summarizing' } }]
+              })
             } else if (ev === 'done') {
               const res = parsed
-              setMessages(prev => prev.map(msg => msg.id === analysisId ? ({ ...msg, meta: { ...msg.meta, collapsed: true } }) : msg))
-              setMessages(prev => [...prev, { id: String(Date.now() + 2), role: 'assistant', text: res?.response || 'Không có phản hồi', meta: res?.used || {} }])
+              // replace summarizing bubble with final assistant response
+              setMessages(prev => {
+                let found = false
+                const next = prev.map(pm => {
+                  if (pm.meta?.stage === 'summarizing') { found = true; return { ...pm, text: res?.response || 'Không có phản hồi', meta: res?.used || {} } }
+                  return pm
+                })
+                if (!found) {
+                  return [...next, { id: String(Date.now() + 2), role: 'assistant', text: res?.response || 'Không có phản hồi', meta: res?.used || {} }]
+                }
+                return next
+              })
             } else {
               setMessages(m => [...m, { role: 'assistant', text: String(data || ''), meta: { stage: 'note' } }])
             }
@@ -157,41 +175,22 @@ export default function ChatPage(){
                 <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:6}}>
                   <div style={{fontWeight:700, fontSize:12, color:'#333'}}>{isUser ? 'Bạn' : 'Trợ lý'}</div>
                   {/* show expand/collapse for analysis titles */}
-                  {(m.meta?.stage === 'analysis' || m.meta?.summarizing) && (
-                    <button onClick={() => {
-                      setMessages(prev => prev.map(pm => pm.id === m.id ? ({ ...pm, meta: { ...(pm.meta||{}), collapsed: !pm.meta?.collapsed } }) : pm))
-                    }} style={{fontSize:12, padding:'4px 8px'}}>{m.meta?.collapsed ? 'Mở rộng' : 'Thu gọn'}</button>
-                  )}
+                  
                 </div>
                 <div style={{whiteSpace:'pre-wrap'}}>
-                    {m.text}
-                      {(m.meta?.stage === 'analysis' || m.meta?.summarizing) && ((Array.isArray(m.meta?.hits) && m.meta.hits.length > 0) || (Array.isArray(m.meta?.titles) && m.meta.titles.length > 0)) && (
-                        (() => {
-                          const hits = Array.isArray(m.meta?.hits) && m.meta.hits.length > 0
-                            ? m.meta.hits
-                            : (Array.isArray(m.meta?.titles) ? m.meta.titles.map((t:any)=>({ title: t.title || t, snippet: '' })) : []);
-                          const count = hits.length
-                          const preview = hits.slice(0, 3)
-                          return (
-                            <div style={{marginTop:8, fontSize:13, color:'#333'}}>
-                              {m.meta.collapsed ? (
-                                  <div style={{color:'#666'}}>{count} kết quả — bấm Mở rộng để xem</div>
-                                ) : (
-                                <div>
-                                  <div style={{fontSize:12,color:'#555',marginBottom:6}}>{count} kết quả</div>
-                                  {preview.map((h:any, i:number)=> (
-                                    <div key={i} style={{marginBottom:8}}>
-                                      <div style={{fontWeight:700,fontSize:13}}>{i+1}. {h.title || h.id}</div>
-                                      {h.snippet ? <div style={{fontSize:12,color:'#666',whiteSpace:'pre-wrap'}}>{(h.snippet||'').slice(0,120)}{(h.snippet||'').length>120 ? '...' : ''}</div> : null}
-                                    </div>
-                                  ))}
-                                  {count > preview.length ? <div style={{fontSize:12,color:'#666'}}>...và {count - preview.length} kết quả nữa</div> : null}
-                                </div>
-                              )}
-                            </div>
-                          )
-                        })()
-                      )}
+                  {m.text}
+                  {/* Analysis message: show only titles if present */}
+                  {m.meta?.stage === 'analysis' && Array.isArray(m.meta?.titles) && m.meta.titles.length > 0 && (
+                    <div style={{marginTop:8,fontSize:13,color:'#333'}}>
+                      <div style={{fontSize:12,color:'#555',marginBottom:6}}>Phân tích — nguồn:</div>
+                      {m.meta.titles.map((t:any, idx:number) => (
+                        <div key={idx} style={{marginBottom:6}}>
+                          <div style={{fontWeight:700,fontSize:13}}>{idx+1}. {typeof t === 'string' ? t : (t.title || t)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {/* Summarizing bubble shows its own message (handled as separate message objects) */}
                 </div>
                 {m.meta && m.meta.stage !== 'analysis' && m.meta.stage !== 'summarizing' && m.meta && Object.keys(m.meta||{}).length > 0 && (
                   <div style={{fontSize:12,color:'#666',marginTop:8}}>Đã dùng: {JSON.stringify(m.meta)}</div>

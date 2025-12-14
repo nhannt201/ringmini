@@ -92,20 +92,15 @@ router.post('/', async (req, res) => {
       totalChars += trimmed.length;
     }
 
-    // combine snippets using a dot separator so Ollama sees full sentences joined clearly
-    const searchCombined = snippets.map(s => String(s).trim()).filter(Boolean).join('. ');
+    // combine snippets so each result is on its own line (one snippet per line)
+    const searchCombined = snippets.map(s => String(s).trim()).filter(Boolean).join('\n');
     const noResultsMsg = (setting.no_results_message || setting.noResultsMessage || 'Xin lỗi, tôi không thể tìm thấy thông tin liên quan đến yêu cầu của bạn vào lúc này. Vui lòng thử lại sau.');
     // fetch template
     // normalize stored template placeholders to new standard [USER_QUESTIONS] and [QDRANT_RESULTS]
-    let template = String(setting.template || 'Bạn là một trợ lý thông minh. Dựa trên câu hỏi của người dùng và kết quả tìm kiếm, hãy tóm tắt thông tin quan trọng nhất liên quan đến câu hỏi. Câu hỏi: [USER_QUESTIONS] Kết quả tìm kiếm: [QDRANT_RESULTS].');
+    let template = String(setting.template || 'Bạn là một trợ lý thông minh, ngắn gọn và súc tích. Dựa trên câu hỏi của người dùng và các kết quả tìm kiếm dưới đây (mỗi kết quả trên một dòng riêng), hãy tóm tắt những thông tin quan trọng nhất liên quan trực tiếp đến câu hỏi. Loại bỏ thông tin thừa, chỉ giữ nội dung liên quan, và trả về một đoạn văn ngắn, rõ ràng, dễ hiểu.\n\nCâu hỏi: [USER_QUESTIONS]\nKết quả tìm kiếm:\n[QDRANT_RESULTS]');
     const normalizedTemplate = template
-      .replace(/\[USER_QUESTION\]/g, '[USER_QUESTIONS]')
       .replace(/\[USER_QUESTIONS\]/g, '[USER_QUESTIONS]')
       .replace(/\[QDRANT_RESULTS\]/g, '[QDRANT_RESULTS]')
-      .replace(/\[CÂU HỎI HAY TỪ KHÓA NGƯỜI DÙNG NHẬP\]/g, '[USER_QUESTIONS]')
-      .replace(/\[CÂU HỎI\]/g, '[USER_QUESTIONS]')
-      .replace(/\[NỐI CÁC PHẦN NỘI DUNG TỪ KẾT QUẢ TÌM ĐƯỢC VÀO ĐÂY\]/g, '[QDRANT_RESULTS]')
-      .replace(/\[KẾT QUẢ\]/g, '[QDRANT_RESULTS]');
     // if normalized differs, persist update back to chat_settings to migrate old templates
     if (normalizedTemplate !== template && setting.id) {
       try {
