@@ -34,46 +34,108 @@ router.post('/', async (req, res) => {
       truncated = true;
     }
 
-    // determine qdrant collection name
+    // determine qdrant collection name or multi-collection search
     let qName: string | null = null;
+    const publicPrimary = setting.public_primary_collection || setting.publicPrimaryCollection || null;
     if (collectionType) qName = String(collectionType);
     else if (collectionId) {
       const [cols] = await pool.query('SELECT type FROM collections WHERE id = ?', [collectionId]);
       // @ts-ignore
       const colRec = (cols as any[])[0];
       qName = colRec?.type || null;
+    } else if (publicPrimary && String(publicPrimary).toLowerCase() !== 'all') {
+      qName = String(publicPrimary);
     }
+    // if still no qName, pick first available collection type (fallback)
     if (!qName) {
       const [rows] = await pool.query('SELECT type FROM collections LIMIT 1');
       // @ts-ignore
       const first = (rows as any[])[0];
       qName = first?.type || null;
     }
-    if (!qName) return res.status(500).json({ error: 'no collection configured' });
+    if (!qName && !(publicPrimary && String(publicPrimary).toLowerCase() === 'all')) return res.status(500).json({ error: 'no collection configured' });
 
     // embed (use possibly truncated `userQuery`)
     const vector = await embedText(userQuery);
-    const info = await getCollectionInfo(qName);
-    const vName = chooseVectorName(info, 'vector_text');
-    const qres = await searchVectors(qName, vector, Number(topK) || 5, scoreThreshold, vName);
-    const hits = qres?.result || qres?.points || qres?.data || qres || [];
+    // perform search — either single collection or across all collections when publicPrimary === 'all'
     const normalized: any[] = [];
-    for (const h of hits) {
-      const id = h.id ?? h.payload?.content_id ?? h.payload?.id;
-      const score = h.score ?? h.payload?.score ?? null;
-      const payload = h.payload ?? {};
-      normalized.push({ id, score, payload });
+    const publicAll = publicPrimary && String(publicPrimary).toLowerCase() === 'all';
+    if (!publicAll) {
+      const info = await getCollectionInfo(qName as string);
+      const vName = chooseVectorName(info, 'vector_text');
+      const qres = await searchVectors(qName as string, vector, Number(topK) || 5, scoreThreshold, vName);
+      const hits = qres?.result || qres?.points || qres?.data || qres || [];
+      for (const h of hits) {
+        const id = h.id ?? h.payload?.content_id ?? h.payload?.id;
+        const score = h.score ?? h.payload?.score ?? null;
+        const payload = h.payload ?? {};
+        normalized.push({ id, score, payload, collection_type: qName });
+      }
+    } else {
+      // search across every collection registered in DB
+      const [cols] = await pool.query('SELECT id, type FROM collections') as any;
+      for (const col of (cols as any[])) {
+        try {
+          const cType = col.type
+          const info = await getCollectionInfo(cType)
+          const vName = chooseVectorName(info, 'vector_text')
+          const qres = await searchVectors(cType, vector, Number(topK) || 5, scoreThreshold, vName)
+          const hits = qres?.result || qres?.points || qres?.data || qres || []
+          for (const h of hits) {
+            const id = h.id ?? h.payload?.content_id ?? h.payload?.id
+            const score = h.score ?? h.payload?.score ?? null
+            const payload = h.payload ?? {}
+            normalized.push({ id, score, payload, collection_type: cType, collection_id: col.id })
+          }
+        } catch (e) {
+          // ignore collection search errors and continue
+        }
+      }
+      // sort aggregated hits by score (if available) and take topK
+      normalized.sort((a,b) => {
+        const as = (a.score == null ? Number.MAX_SAFE_INTEGER : a.score)
+        const bs = (b.score == null ? Number.MAX_SAFE_INTEGER : b.score)
+        return as - bs
+      })
+      normalized.splice(Number(topK) || 5)
     }
 
-    const contentIds = normalized.map(n=>n.id).filter(Boolean);
+    // when searching across collections, normalized items include collection_id/collection_type
     let contents: any[] = [];
-    if (contentIds.length) {
-      const params: any[] = [...contentIds];
-      let whereClause = `c.id IN (${contentIds.map(()=>'?').join(',')})`;
-      if (categoryId) { whereClause += ' AND c.category_id = ?'; params.push(categoryId); }
-      const [rows] = await pool.query(`SELECT c.*, cat.name AS category_name FROM contents c LEFT JOIN categories cat ON c.category_id = cat.id WHERE ${whereClause}`, params);
-      // @ts-ignore
-      contents = rows as any[];
+    if (normalized.length) {
+      // group ids by collection_id (if present) otherwise treat as single collection
+      const byCollection: Record<string, number[]> = {}
+      const defaultCollectionId = null
+      for (const n of normalized) {
+        const cid = (n.collection_id != null) ? String(n.collection_id) : 'default'
+        byCollection[cid] = byCollection[cid] || []
+        if (n.id) byCollection[cid].push(n.id)
+      }
+      const allContents: any[] = []
+      for (const key of Object.keys(byCollection)) {
+        const ids = byCollection[key]
+        if (!ids.length) continue
+        if (key === 'default') {
+          // single-collection case: find by id only
+          const params: any[] = [...ids]
+          let whereClause = `c.id IN (${ids.map(()=>'?').join(',')})`
+          if (categoryId) { whereClause += ' AND c.category_id = ?'; params.push(categoryId); }
+          const [rows] = await pool.query(`SELECT c.*, cat.name AS category_name FROM contents c LEFT JOIN categories cat ON c.category_id = cat.id WHERE ${whereClause}`, params);
+          // @ts-ignore
+          allContents.push(...(rows as any[]))
+        } else {
+          // collection-specific: key is collection_id
+          const collectionIdNum = Number(key)
+          const params: any[] = [collectionIdNum, ...ids]
+          const placeholders = ids.map(()=>'?').join(',')
+          let sql = `SELECT c.*, cat.name AS category_name FROM contents c LEFT JOIN categories cat ON c.category_id = cat.id WHERE c.collection_id = ? AND c.id IN (${placeholders})`
+          if (categoryId) { sql += ' AND c.category_id = ?'; params.push(categoryId); }
+          const [rows] = await pool.query(sql, params)
+          // @ts-ignore
+          allContents.push(...(rows as any[]))
+        }
+      }
+      contents = allContents
     }
 
     // build snippets for model input (server-side only) but do not expose them to client

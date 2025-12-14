@@ -10,6 +10,8 @@ export default function SettingsPage(){
   const [modelSwitchThreshold, setModelSwitchThreshold] = useState(5)
   const [noResultsMessage, setNoResultsMessage] = useState('')
   const [maxQuestionLength, setMaxQuestionLength] = useState(500)
+  const [collections, setCollections] = useState<any[]>([])
+  const [publicPrimaryCollection, setPublicPrimaryCollection] = useState<string | null>(null)
 
   useEffect(()=>{ (async ()=>{
     try{
@@ -23,12 +25,20 @@ export default function SettingsPage(){
       setModelSwitchThreshold(d.model_switch_threshold ?? d.modelSwitchThreshold ?? 5)
       setNoResultsMessage(d.no_results_message || d.noResultsMessage || '')
       setMaxQuestionLength(d.max_question_length || d.maxQuestionLength || 500)
+      setPublicPrimaryCollection(d.public_primary_collection ?? d.publicPrimaryCollection ?? null)
+    }catch(e){}
+  })() }, [])
+
+  useEffect(()=>{ (async ()=>{
+    try{
+      const r = await api.get('/collections')
+      setCollections(r.data || [])
     }catch(e){}
   })() }, [])
 
   async function save(){
     try{
-      await api.post('/chat/settings', { template: tpl, top_k: Number(topK), score_threshold: Number(score), model, model_secondary: modelSecondary, model_switch_threshold: Number(modelSwitchThreshold), max_question_length: Number(maxQuestionLength), no_results_message: noResultsMessage })
+      await api.post('/chat/settings', { template: tpl, top_k: Number(topK), score_threshold: Number(score), model, model_secondary: modelSecondary, model_switch_threshold: Number(modelSwitchThreshold), max_question_length: Number(maxQuestionLength), no_results_message: noResultsMessage, public_primary_collection: publicPrimaryCollection })
       alert('Saved')
     }catch(e:any){ alert('Save failed: ' + (e?.response?.data?.error || e.message)) }
   }
@@ -67,6 +77,14 @@ export default function SettingsPage(){
       <div style={{marginBottom:8}}>
         <div>Độ dài tối đa của câu hỏi (ký tự)</div>
         <input type="number" value={maxQuestionLength} onChange={e=>setMaxQuestionLength(Number(e.target.value)||0)} />
+      </div>
+      <div style={{marginBottom:8}}>
+        <div>Bộ sưu tập mặc định cho Public Chat</div>
+        <select value={publicPrimaryCollection ?? ''} onChange={e=>setPublicPrimaryCollection(e.target.value || null)}>
+          <option value=''>-- mặc định --</option>
+          <option value='all'>Tìm kiếm tất cả bộ sưu tập (all)</option>
+          {collections.map(c=> (<option key={c.id} value={c.type}>{c.name} — {c.type}</option>))}
+        </select>
       </div>
       <div>
         <button onClick={save}>Lưu</button>

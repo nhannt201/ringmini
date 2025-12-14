@@ -126,6 +126,13 @@ export async function ensureTables() {
         // ignore
       }
     }
+    try {
+      await conn.query('ALTER TABLE chat_settings ADD COLUMN IF NOT EXISTS public_primary_collection VARCHAR(180) DEFAULT NULL');
+    } catch (e) {
+      try {
+        await conn.query('ALTER TABLE chat_settings ADD COLUMN public_primary_collection VARCHAR(180) DEFAULT NULL');
+      } catch (err) {}
+    }
 
   } finally {
     conn.release();
