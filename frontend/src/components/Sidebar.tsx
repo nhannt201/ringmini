@@ -7,6 +7,8 @@ export default function Sidebar(){
     {to:'/categories',label:'Danh mục'},
     {to:'/contents',label:'Nội dung'},
     {to:'/research',label:'Nghiên cứu'},
+    {to:'/chat',label:'Chat'},
+    {to:'/settings',label:'Cài đặt'},
     {to:'/stats',label:'Thống kê'},
   ]
   return (

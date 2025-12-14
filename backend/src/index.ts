@@ -7,6 +7,9 @@ import collections from '@/routes/collections';
 import categories from '@/routes/categories';
 import contents from '@/routes/contents';
 import search from '@/routes/search';
+import chat from '@/routes/chat';
+import stats from '@/routes/stats';
+import chatSettings from '@/routes/chat_settings';
 import stats from '@/routes/stats';
 
 const app = express();
@@ -25,7 +28,9 @@ app.use('/api/collections', collections);
 app.use('/api/categories', categories);
 app.use('/api/contents', contents);
 app.use('/api/search', search);
+app.use('/api/chat', chat);
 app.use('/api/stats', stats);
+app.use('/api/chat/settings', chatSettings);
 
 app.get('/', (req, res) => res.send({ name: 'ringmini backend' }));
 
