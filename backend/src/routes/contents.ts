@@ -69,9 +69,9 @@ router.post('/', async (req, res) => {
     // @ts-ignore
     const insertId = (r as any).insertId;
 
-    // create embedding and upsert into qdrant (include keywords in embedding text)
+    // create embedding and upsert into qdrant (embed using content only to avoid mixing keywords/title)
     try {
-      const textForEmbed = `${title}\n${kwText || ''}\n${content || ''}`;
+      const textForEmbed = String(content || '').slice(0, 60000);
       const vector = await embedText(textForEmbed);
       // find collection type to know qdrant collection name
       const [cols] = await conn.query('SELECT type FROM collections WHERE id = ?', [collection_id]);
@@ -83,8 +83,15 @@ router.post('/', async (req, res) => {
       const vName = chooseVectorName(info, 'vector_text');
       // log for debugging vector name/size issues
       try { console.log('upsert creating point', { qName, vName, id: insertId, vectorLen: Array.isArray(vector) ? vector.length : null }) } catch(e){}
-      // ensure category_id not null in payload
-      await upsertPoint(qName, { id: insertId, vector, payload: { collection_id, category_id, content_id: insertId, title, keywords: kwText } }, vName);
+      // ensure category_id not null in payload; do NOT include title/keywords in payload used for search->summarize input
+      const payload = { collection_id, category_id, content_id: insertId };
+      // try upsert; if it fails, retry once after a short delay
+      try {
+        await upsertPoint(qName, { id: insertId, vector, payload }, vName);
+      } catch (upErr) {
+        console.warn('first upsert attempt failed, retrying', upErr);
+        try { await new Promise(r => setTimeout(r, 500)); await upsertPoint(qName, { id: insertId, vector, payload }, vName); } catch (upErr2) { console.warn('upsert retry failed', upErr2); }
+      }
     } catch (e) {
       console.warn('embedding/upsert failed', e);
     }

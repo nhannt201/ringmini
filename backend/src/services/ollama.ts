@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { OLLAMA_HOST } from '@/config';
 
-const client = axios.create({ baseURL: OLLAMA_HOST, timeout: 20000 });
+const client = axios.create({ baseURL: OLLAMA_HOST, timeout: 120000 });
 
 // Note: Ollama's local API path may vary. This wrapper tries common endpoints.
 export async function embedText(text: string, model = 'embeddinggemma:latest') {

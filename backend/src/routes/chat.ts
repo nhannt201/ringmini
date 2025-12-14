@@ -92,7 +92,8 @@ router.post('/', async (req, res) => {
       totalChars += trimmed.length;
     }
 
-    const searchCombined = snippets.join('\n');
+    // combine snippets using a dot separator so Ollama sees full sentences joined clearly
+    const searchCombined = snippets.map(s => String(s).trim()).filter(Boolean).join('. ');
     const noResultsMsg = (setting.no_results_message || setting.noResultsMessage || 'Xin lỗi, tôi không thể tìm thấy thông tin liên quan đến yêu cầu của bạn vào lúc này. Vui lòng thử lại sau.');
     // fetch template
     // normalize stored template placeholders to new standard [USER_QUESTIONS] and [QDRANT_RESULTS]

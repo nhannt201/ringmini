@@ -60,7 +60,18 @@ export default function CreateContentPage(){
     onError: (e:any)=>{ toast.error(e?.response?.data?.error || 'Tạo thất bại') }
   })
 
-  const creating = (createMut as any).isLoading || false
+  const [creatingLocal, setCreatingLocal] = useState(false)
+  const creating = (createMut as any).isLoading || creatingLocal || false
+
+  async function handleCreate() {
+    if (creating) return
+    setCreatingLocal(true)
+    try {
+      await createMut.mutateAsync({ collection_id: selected.id, category_id: form.category_id, title: form.title, content: form.content, keywords: form.keywords })
+    } finally {
+      setCreatingLocal(false)
+    }
+  }
 
   if (!selected) return <div><h3>Tạo nội dung</h3><div>Chưa chọn bộ sưu tập</div></div>
 
@@ -85,7 +96,7 @@ export default function CreateContentPage(){
           </div>
           <div style={{display:'flex',justifyContent:'flex-end',gap:8}}>
             <button onClick={()=>navigate('/contents')} disabled={creating}>Hủy</button>
-            <button disabled={!form.title || !form.category_id || !form.keywords || creating} onClick={async ()=>{ await createMut.mutateAsync({ collection_id: selected.id, category_id: form.category_id, title: form.title, content: form.content, keywords: form.keywords }) }}>{creating ? 'Đang tạo...' : 'Tạo'}</button>
+            <button disabled={!form.title || !form.category_id || !form.keywords || creating} onClick={handleCreate}>{creating ? 'Đang tạo...' : 'Tạo'}</button>
           </div>
         </div>
     </div>

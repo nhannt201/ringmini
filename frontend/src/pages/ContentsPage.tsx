@@ -66,6 +66,8 @@ export default function ContentsPage(){
 
   const editing = (editMut as any).isLoading || false
   const deleting = (delMut as any).isLoading || false
+  const [savingLocal, setSavingLocal] = useState(false)
+  const saving = (editMut as any).isLoading || savingLocal || false
 
   const [editForm, setEditForm] = useState({ id: 0, title: '', content: '', category_id: '', keywords: '' })
   const CONTENT_MAX = 5000
@@ -110,8 +112,19 @@ export default function ContentsPage(){
       {showEdit && (
         <Modal title="Sửa nội dung" onClose={()=>setShowEdit(null)} width={520} footer={(
           <div style={{display:'flex',justifyContent:'flex-end',gap:8}}>
-            <button onClick={()=>setShowEdit(null)} disabled={editing}>Hủy</button>
-            <button disabled={!editForm.title || !editForm.category_id || !editForm.keywords || editing} onClick={async ()=>{ try{ await editMut.mutateAsync({ id: editForm.id, payload: { collection_id: selected.id, category_id: editForm.category_id, title: editForm.title, content: editForm.content, keywords: editForm.keywords } }); setShowEdit(null) } finally{} }}>{editing ? 'Đang lưu...' : 'Lưu'}</button>
+            <button onClick={()=>setShowEdit(null)} disabled={saving}>Hủy</button>
+            <button disabled={!editForm.title || !editForm.category_id || !editForm.keywords || saving} onClick={async ()=>{
+              if (saving) return
+              setSavingLocal(true)
+              try {
+                await editMut.mutateAsync({ id: editForm.id, payload: { collection_id: selected.id, category_id: editForm.category_id, title: editForm.title, content: editForm.content, keywords: editForm.keywords } })
+                setShowEdit(null)
+              } catch (err) {
+                // error handled by mutation onError
+              } finally {
+                setSavingLocal(false)
+              }
+            }}>{saving ? 'Đang lưu...' : 'Lưu'}</button>
           </div>
         )}>
           <div style={{marginBottom:8}}>

@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { QDRANT_HOST } from '@/config';
 
-const client = axios.create({ baseURL: QDRANT_HOST, timeout: 20000 });
+const client = axios.create({ baseURL: QDRANT_HOST, timeout: 120000 });
 
 export interface QdrantCollectionInfo {
   name: string;
