@@ -281,7 +281,13 @@ export default function Chat() {
       
 
       <div style={{display:'flex',gap:8,marginTop:8, alignItems: 'center'}}>
-        <input className="input" placeholder="Nhập câu hỏi..." value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{ if (e.key === 'Enter') send() }} style={{flex:1,minWidth:0}} />
+        <input className="input" placeholder="Nhập câu hỏi..." value={input} onChange={e=>setInput(e.target.value)} disabled={loading} onKeyDown={e=>{
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            const trimmed = (input || '').trim()
+            if (!loading && trimmed && !(trimmed.length > (maxQuestionLength || 500))) send()
+          }
+        }} style={{flex:1,minWidth:0}} />
         <button style={{flex:'0 0 auto'}} className={"button " + (loading || !input.trim() ? 'disabled' : '')} onClick={send} disabled={loading || !input.trim()}> {loading ? 'Đang...' : 'Gửi'}</button>
       </div>
       <div style={{marginTop:12,fontSize:12,color:'#666',textAlign:'center'}}>
