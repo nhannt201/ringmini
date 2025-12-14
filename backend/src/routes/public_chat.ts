@@ -24,8 +24,12 @@ router.post('/', async (req, res) => {
     const model = setting.model || 'gemma3:270m-it-qat';
     const maxQuestionLength = Number(setting.max_question_length ?? setting.maxQuestionLength ?? 500);
 
-    if (String(query).length > maxQuestionLength) {
-      return res.status(400).json({ error: `query too long; max length is ${maxQuestionLength} characters` });
+    // server-side truncate to prevent overly long queries from being processed or leaked
+    let userQuery = String(query || '');
+    let truncated = false;
+    if (userQuery.length > maxQuestionLength) {
+      userQuery = userQuery.slice(0, maxQuestionLength);
+      truncated = true;
     }
 
     // determine qdrant collection name
@@ -45,8 +49,8 @@ router.post('/', async (req, res) => {
     }
     if (!qName) return res.status(500).json({ error: 'no collection configured' });
 
-    // embed
-    const vector = await embedText(String(query));
+    // embed (use possibly truncated `userQuery`)
+    const vector = await embedText(userQuery);
     const info = await getCollectionInfo(qName);
     const vName = chooseVectorName(info, 'vector_text');
     const qres = await searchVectors(qName, vector, Number(topK) || 5, scoreThreshold, vName);
@@ -98,7 +102,7 @@ router.post('/', async (req, res) => {
     let template = String(setting.template || 'Bạn là một trợ lý...\n\nCâu hỏi: [USER_QUESTIONS]\nKết quả tìm kiếm:\n[QDRANT_RESULTS]');
     const normalizedTemplate = template.replace(/\[USER_QUESTIONS\]/g, '[USER_QUESTIONS]').replace(/\[QDRANT_RESULTS\]/g, '[QDRANT_RESULTS]');
     template = normalizedTemplate;
-    let prompt = String(template).replace(/\[USER_QUESTIONS\]/g, String(query)).replace(/\[QDRANT_RESULTS\]/g, searchCombined);
+    let prompt = String(template).replace(/\[USER_QUESTIONS\]/g, userQuery).replace(/\[QDRANT_RESULTS\]/g, searchCombined);
     const guard = 'QUY TẮC: Chỉ trả về câu trả lời ngắn gọn, trực tiếp và liên quan. KHÔNG lặp lại câu hỏi hoặc nội dung của các kết quả tìm kiếm.';
     prompt = guard + '\n\n' + prompt;
 
@@ -117,7 +121,7 @@ router.post('/', async (req, res) => {
 
       // send analysis event with titles ONLY (no ids, no query/requestId)
       const titles = (contents || []).map((c:any)=>({ title: c.title }));
-      res.write(`event: analysis\ndata: ${JSON.stringify({ titles })}\n\n`);
+      res.write(`event: analysis\ndata: ${JSON.stringify({ titles, truncated })}\n\n`);
 
       // stream hits as titles only (no id/score/snippet)
       for (const n of normalized.slice(0, Number(topK) || 5)) {
