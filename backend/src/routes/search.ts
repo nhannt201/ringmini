@@ -14,8 +14,9 @@ router.post('/', async (req, res) => {
     console.log('POST /api/search headers:', JSON.stringify(req.headers || {}));
     console.log('POST /api/search body:', JSON.stringify(req.body || {}));
   } catch (e) { /* noop */ }
-  if (!query) {
-    console.warn('POST /api/search missing query, returning 400');
+  // accept request when `query` is provided (may be short); we'll validate after sanitization
+  if (query === undefined || query === null) {
+    console.warn('POST /api/search missing query field, returning 400');
     try { console.log('Request headers for missing-query:', JSON.stringify(req.headers || {})); } catch (e) {}
     return res.status(400).json({ error: 'query required' });
   }
@@ -34,8 +35,8 @@ router.post('/', async (req, res) => {
   }
 
   const safeQuery = sanitizeInput(query);
-  const MIN_QUERY_LEN = 3;
-  if (!safeQuery || safeQuery.length < MIN_QUERY_LEN) return res.status(400).json({ error: `query must be at least ${MIN_QUERY_LEN} characters` });
+  // allow any non-empty trimmed query; if whitespace-only, return empty results (avoid 4xx to clients like PowerShell)
+  if (!safeQuery) return res.json([]);
 
   try {
     // resolve collectionType or collectionId -> collection.type (qdrant collection name)
@@ -119,17 +120,20 @@ router.post('/', async (req, res) => {
       // @ts-ignore
       contents = rows as any[];
     }
+    // map results to include content; if categoryId provided, only return hits that matched the category filter
+    const resultsWithContent = normalized.map((n) => {
+      const found = contents.find((c) => c.id === n.id) || null;
+      return {
+        id: n.id,
+        score: n.score,
+        payload: n.payload,
+        content: found,
+        category_name: found?.category_name || null,
+      };
+    });
 
-    // map results to include content
-    const results = normalized.map((n) => ({
-      id: n.id,
-      score: n.score,
-      payload: n.payload,
-      content: contents.find((c) => c.id === n.id) || null,
-      category_name: (contents.find((c) => c.id === n.id) || {}).category_name || null,
-    }));
-
-    res.json(results.slice(0, finalLimit));
+    const finalResults = categoryId ? resultsWithContent.filter(r => r.content) : resultsWithContent;
+    res.json(finalResults.slice(0, finalLimit));
   } catch (e: any) {
     console.error('search error', e);
     const detail = e?.response?.data ? e.response.data : (e?.message?.toString?.() || String(e));

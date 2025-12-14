@@ -28,7 +28,6 @@ export default function Header(){
   const setSelectedByIdFromList = useCollectionStore((s:any) => s.setSelectedByIdFromList)
   const catSelectedId = useCategoryStore((s:any) => s.selectedId)
   const setCatSelectedByIdFromList = useCategoryStore((s:any) => s.setSelectedByIdFromList)
-  const setCatSelected = useCategoryStore((s:any) => s.setSelected)
 
   // if no saved selection but collections exist, default to first; also try to resolve selected object
   React.useEffect(()=>{
@@ -73,7 +72,7 @@ export default function Header(){
   return (
     <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'8px 16px',borderBottom:'1px solid #eee'}}>
       <div style={{display:'flex',alignItems:'center',gap:12}}>
-        <div style={{width:0}} />
+        <div style={{fontSize:18,fontWeight:700}}>Ringmini</div>
         <select value={selectedId} onChange={e=>{ try{ setSelectedByIdFromList(e.target.value, cols) }catch{} }} disabled={!hasCollections}>
           {!hasCollections ? (
             <option value="">-- Không có bộ sưu tập --</option>

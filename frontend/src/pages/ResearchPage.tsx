@@ -26,7 +26,7 @@ export default function ResearchPage(){
     try { localStorage.setItem('saved_research', JSON.stringify(list)); setSaved(list) } catch {}
   }
 
-  const MIN_QUERY_LEN = 3
+  // allow any non-empty trimmed query
 
   function sanitizeInput(s: string){
     try{
@@ -41,7 +41,6 @@ export default function ResearchPage(){
     const q = (typeof query === 'string' ? query : queryText).trim()
     if (!selected) { toast.error('Chưa chọn bộ sưu tập'); return }
     if (!q) { toast.error('Nhập truy vấn trước khi tìm'); return }
-    if (q.length < MIN_QUERY_LEN){ toast.error(`Nhập ít nhất ${MIN_QUERY_LEN} ký tự`); return }
     setIsSearching(true)
     try {
       const safeQ = sanitizeInput(q)
@@ -100,13 +99,15 @@ export default function ResearchPage(){
           Confidence:
           <input type="number" step="0.01" min="0" max="1" value={scoreThreshold} onChange={e=>setScoreThreshold(Number(e.target.value))} style={{width:80}} />
         </label>
-        <button onClick={()=>doSearch()} style={{marginLeft:8}} disabled={isSearching || !(queryText || '').trim() || (queryText||'').trim().length < MIN_QUERY_LEN}>{isSearching ? 'Đang tìm...' : `Tìm`}</button>
+        <button onClick={()=>doSearch()} style={{marginLeft:8}} disabled={isSearching || !(queryText || '').trim()}>{isSearching ? 'Đang tìm...' : `Tìm`}</button>
         <button onClick={()=>setShowSaveModal(true)} style={{marginLeft:8}}>Lưu truy vấn</button>
       </div>
 
       <div style={{marginTop:12}}>
         <h4>Kết quả</h4>
-        {results.map((r:any)=> (
+        {(
+          (selectedCategory?.id ? results.filter((r:any)=>r.content) : results)
+        ).map((r:any)=> (
           <div key={String(r.id)} style={{borderBottom:'1px solid #eee',padding:8,cursor:'pointer'}} onClick={()=>setSelectedResult(r)}>
             <div><strong>{r.content?.title || r.payload?.title || 'Không có tiêu đề'}</strong> — score: {Math.round((r.score||0)*1000)/1000}</div>
             <div style={{fontSize:13,color:'#333'}}>Từ khóa: {r.content?.keywords || r.payload?.keywords || ''}</div>
@@ -117,11 +118,11 @@ export default function ResearchPage(){
 
       <div style={{marginTop:12}}>
         <h4>Truy vấn đã lưu</h4>
-        {saved.map(s=> (
+          {saved.map(s=> (
           <div key={s.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:6}}>
             <div style={{flex:1}}>{s.name}</div>
               <div style={{display:'flex',gap:8}}>
-              <button onClick={()=>{ setQueryText(s.query); doSearch(s.query) }} disabled={isSearching || !String(s.query || '').trim() || String(s.query||'').trim().length < MIN_QUERY_LEN}>{isSearching ? 'Đang...' : 'Chạy'}</button>
+              <button onClick={()=>{ setQueryText(s.query); doSearch(s.query) }} disabled={isSearching || !String(s.query || '').trim()}>{isSearching ? 'Đang...' : 'Chạy'}</button>
               <button onClick={()=>{ setSaveName(s.name); setShowSaveModal(true); setQueryText(s.query) }}>Sửa</button>
               <button onClick={()=>deleteSaved(s.id)}>Xóa</button>
             </div>
@@ -146,10 +147,14 @@ export default function ResearchPage(){
             <button onClick={()=>setSelectedResult(null)}>Đóng</button>
           </div>
         )}>
-          <div><strong>Tiêu đề:</strong> {selectedResult.content?.title || selectedResult.payload?.title}</div>
-          <div><strong>Danh mục:</strong> {selectedResult.category_name || selectedResult.content?.category_id || ''}</div>
-          <div style={{marginTop:8}}><strong>Từ khóa:</strong> {selectedResult.content?.keywords || selectedResult.payload?.keywords || ''}</div>
-          <div style={{marginTop:8}}><strong>Nội dung:</strong><div style={{marginTop:6}}>{selectedResult.content?.content || selectedResult.payload?.text || ''}</div></div>
+          <div style={{marginBottom:8}}><strong>Tiêu đề:</strong> {selectedResult.content?.title || selectedResult.payload?.title || '—'}</div>
+          <div style={{marginBottom:8}}><strong>Danh mục:</strong> {selectedResult.category_name || selectedResult.content?.category_name || selectedResult.payload?.category_name || selectedResult.content?.category_id || selectedResult.payload?.category_id || '—'}</div>
+          <div style={{marginBottom:8}}><strong>Từ khóa:</strong> {selectedResult.content?.keywords || selectedResult.payload?.keywords || ''}</div>
+          <div style={{marginTop:8}}><strong>Nội dung:</strong>
+            <div style={{marginTop:6,whiteSpace:'pre-wrap',lineHeight:1.5}}>
+              {selectedResult.content?.content || selectedResult.payload?.content || selectedResult.payload?.text || '—'}
+            </div>
+          </div>
         </Modal>
       )}
 

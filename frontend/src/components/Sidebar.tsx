@@ -10,7 +10,7 @@ export default function Sidebar(){
     {to:'/stats',label:'Thống kê'},
   ]
   return (
-    <div style={{width:260,background:'#0f172a',color:'#fff',padding:16}}>
+    <div style={{width:200,background:'#0f172a',color:'#fff',padding:12}}>
       <nav>
         <ul style={{listStyle:'none',padding:0,margin:0}}>
           {nav.map(n=> (
