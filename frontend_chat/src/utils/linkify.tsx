@@ -10,9 +10,18 @@ export function linkifyRender(finalText: string, msg: any, titleCacheRef: React.
     const url = match[0]
     const idx = match.index
     if (idx > lastIndex) parts.push(finalText.slice(lastIndex, idx))
-    const href = /^https?:\/\//i.test(url) ? url : ('http://' + url)
-    const display = titleCacheRef.current[href] ?? url
+    // strip trailing punctuation from matched URL (e.g., "example.com.")
+    let stripped = url
+    let suffix = ''
+    while (stripped.length > 0 && /[\.\,\?\!\:\;\)\]]/.test(stripped.charAt(stripped.length-1))) {
+      // move trailing punctuation to suffix (preserve order)
+      suffix = stripped.charAt(stripped.length-1) + suffix
+      stripped = stripped.slice(0, -1)
+    }
+    const href = /^https?:\/\//i.test(stripped) ? stripped : ('http://' + stripped)
+    const display = titleCacheRef.current[href] ?? stripped
     parts.push(<a key={idx} href={href} target="_blank" rel="noopener noreferrer" style={{color:'#0b5394'}}>{display}</a>)
+    if (suffix) parts.push(suffix)
     if (msg.meta?.elapsedSec != null && titleCacheRef.current[href] === undefined) {
       // mark as pending to avoid duplicate fetches
       titleCacheRef.current[href] = null

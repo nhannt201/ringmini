@@ -269,7 +269,7 @@ export default function Chat() {
                     })()}
                     {/* If summarizing has been running too long, show a friendly warning */}
                     {isAssistant && m.meta?.stage === 'summarizing' && m.id && m.id === currentSummIdRef.current && streamElapsedSec != null && streamElapsedSec > 60 && (
-                      <div style={{marginTop:8,color:'#f97316',fontSize:13}}>Máy chủ đang bận hoặc quá tải — vui lòng dừng và thử lại sau.</div>
+                      <div style={{marginTop:8,color:'#f97316',fontSize:13}}>Máy chủ đang bận hoặc quá tải, tốc độ có thể chậm — vui lòng dừng và thử lại nếu chờ quá lâu.</div>
                     )}
                   </div>
                 </div>
