@@ -44,7 +44,7 @@ export default function ChatPage(){
     if (selectedCategory?.id) body.categoryId = selectedCategory.id
 
     const analysisId = String(Date.now())
-    setMessages(m => [...m, { id: analysisId, role: 'assistant', text: `Đang phân tích "${q}"...`, meta: { stage: 'analysis', titles: [], collapsed: false } }])
+    setMessages(m => [...m, { id: analysisId, role: 'assistant', text: `Đang tìm kiếm thông tin cho câu hỏi...`, meta: { stage: 'analysis', titles: [], collapsed: false } }])
 
     const controller = new AbortController()
     const TIMEOUT_MS = 60000
@@ -200,17 +200,13 @@ export default function ChatPage(){
           if (stage === 'analysis') {
             bubbleStyle.fontStyle = 'normal'
             bubbleStyle.fontSize = 14
-            // keep assistant bubble background consistent; indicate analysis with left accent
+            // keep assistant bubble background consistent; indicate analysis with subtle accent
             bubbleStyle.borderLeft = '4px solid #f59e0b'
             bubbleStyle.paddingLeft = 10
           }
+          // Keep summarizing bubble visually consistent with regular assistant replies
           if (stage === 'summarizing') {
-            bubbleStyle.fontStyle = 'italic'
-            bubbleStyle.fontSize = 13
-            // keep assistant bubble background consistent; indicate summarizing with left accent
-            bubbleStyle.borderLeft = '4px solid #60a5fa'
-            bubbleStyle.paddingLeft = 10
-            bubbleStyle.opacity = 0.95
+            // no special italic/left-accent styling so streamed text matches final answer style
           }
           return (
             <div key={m.id || i} style={containerStyle}>
@@ -232,6 +228,9 @@ export default function ChatPage(){
                         </div>
                       ))}
                     </div>
+                  )}
+                  {m.meta?.stage === 'analysis' && (
+                    <div style={{marginTop:8,fontSize:12,color:'#555'}}>Bên dưới là nguồn thông tin tham khảo</div>
                   )}
                   {/* Summarizing bubble shows its own message (handled as separate message objects) */}
                 </div>
