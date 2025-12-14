@@ -94,8 +94,12 @@ router.post('/', async (req, res) => {
       totalChars += trimmed.length;
     }
 
-    // combine snippets so each result is on its own line (one snippet per line)
-    const searchCombined = snippets.map(s => String(s).trim()).filter(Boolean).join('\n');
+    // combine snippets so each result is on its own bullet line (each snippet on a separate line)
+    const searchCombined = snippets
+      .map(s => String(s).trim())
+      .filter(Boolean)
+      .map(s => `- ${s}`)
+      .join('\n');
     const noResultsMsg = (setting.no_results_message || setting.noResultsMessage || 'Xin lỗi, tôi không thể tìm thấy thông tin liên quan đến yêu cầu của bạn vào lúc này. Vui lòng thử lại sau.');
     // fetch template
     // normalize stored template placeholders to new standard [USER_QUESTIONS] and [QDRANT_RESULTS]
