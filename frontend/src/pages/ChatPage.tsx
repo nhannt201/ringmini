@@ -17,6 +17,8 @@ export default function ChatPage(){
     try{
       const r = await api.get('/chat/settings')
       const d = r.data || {}
+      setTopK(d.top_k || d.topK || 5)
+      setScoreThreshold(d.score_threshold || d.scoreThreshold || 0.05)
       setMaxQuestionLength(d.max_question_length || d.maxQuestionLength || 500)
     }catch(e){}
   })() }, [])

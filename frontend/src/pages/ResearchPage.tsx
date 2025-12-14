@@ -22,6 +22,16 @@ export default function ResearchPage(){
     try { const raw = localStorage.getItem('saved_research') || '[]'; setSaved(JSON.parse(raw)) } catch { setSaved([]) }
   }, [])
 
+  // load defaults from server settings so Research page respects saved Top-K and Confidence
+  useEffect(()=>{ (async ()=>{
+    try{
+      const r = await api.get('/chat/settings')
+      const d = r.data || {}
+      setTopK(d.top_k || d.topK || 10)
+      setScoreThreshold(d.score_threshold || d.scoreThreshold || 0.05)
+    }catch(e){}
+  })() }, [])
+
   function persistSaved(list:any[]){
     try { localStorage.setItem('saved_research', JSON.stringify(list)); setSaved(list) } catch {}
   }

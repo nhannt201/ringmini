@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import pool from '@/db';
 import { embedText } from '@/services/ollama';
-import { upsertPoint, deletePoint, getCollectionInfo, chooseVectorName } from '@/services/qdrant';
+import { upsertPoint, deletePoint, getCollectionInfo, chooseVectorName, scrollPoints, deletePointsByPayload } from '@/services/qdrant';
 
 const router = Router();
 
@@ -84,7 +84,8 @@ router.post('/', async (req, res) => {
       // log for debugging vector name/size issues
       try { console.log('upsert creating point', { qName, vName, id: insertId, vectorLen: Array.isArray(vector) ? vector.length : null }) } catch(e){}
       // ensure category_id not null in payload; do NOT include title/keywords in payload used for search->summarize input
-      const payload = { collection_id, category_id, content_id: insertId };
+      // include title and keywords in payload for consistent schema across create/update
+      const payload = { collection_id, category_id, content_id: insertId, title, keywords: kwText };
       // try upsert; if it fails, retry once after a short delay
       try {
         await upsertPoint(qName, { id: insertId, vector, payload }, vName);
@@ -185,13 +186,55 @@ router.delete('/:id', async (req, res) => {
     const rec = (rows as any[])[0];
     await conn.query('DELETE FROM contents WHERE id = ?', [id]);
     try {
+      // try deleting by point id first (common case)
       const [cols] = await conn.query('SELECT type FROM collections WHERE id = ?', [rec.collection_id]);
       // @ts-ignore
       const colRec = (cols as any[])[0];
       const qName = colRec?.type || String(rec.collection_id);
-      await deletePoint(qName, Number(id));
+      try {
+        await deletePoint(qName, Number(id));
+      } catch (err) {
+        console.warn('qdrant delete by id failed for collection', qName, err?.message || err);
+      }
+
+      // Additionally: scan points in the collection(s) and delete any point whose payload.content_id matches the content id
+      const tryCollections = new Set<string>()
+      if (qName) tryCollections.add(qName)
+      tryCollections.add(String(rec.collection_id))
+      try {
+        const [allCols] = await conn.query('SELECT DISTINCT type FROM collections');
+        // @ts-ignore
+        for (const c of (allCols as any[])) if (c?.type) tryCollections.add(c.type)
+      } catch (e) {
+        // ignore
+      }
+
+      for (const col of Array.from(tryCollections)) {
+        try {
+          // prefer server-side delete by payload if supported
+          try {
+            await deletePointsByPayload(col, 'content_id', Number(id))
+          } catch (payloadErr) {
+            // fallback: scroll points and delete matching payloads
+            try {
+              const pts = await scrollPoints(col, 500, false)
+              for (const p of pts) {
+                const payload = p.payload || p.result?.payload || {}
+                const cid = payload?.content_id ?? payload?.contentId ?? payload?.content_id
+                if (String(cid) === String(id)) {
+                  try { await deletePoint(col, p.id ?? p.point_id ?? p.id) } catch (delErr) { console.warn('deletePoint failed for payload match', col, p.id, delErr) }
+                }
+              }
+            } catch (scanErr) {
+              // ignore scan errors per collection
+            }
+          }
+        } catch (errAll) {
+          // ignore per-collection errors
+        }
+      }
     } catch (e) {
-      console.warn('qdrant delete failed', e);
+      console.warn('qdrant delete initial attempt failed', e);
     }
     res.json({ ok: true });
   } finally {

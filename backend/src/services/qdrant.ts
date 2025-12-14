@@ -75,6 +75,43 @@ export async function deletePoint(collection: string, id: number | string) {
   return client.post(`/collections/${encodeURIComponent(collection)}/points/delete`, { ids: [id] });
 }
 
+export async function deletePointsByPayload(collection: string, key: string, value: string | number) {
+  const url = `/collections/${encodeURIComponent(collection)}/points/delete`;
+  const attempts: any[] = []
+  // common shape: { filter: { must: [{ key, match: { value } }] } }
+  attempts.push({ filter: { must: [{ key, match: { value } }] } })
+  // some Qdrant versions expect payload key path like 'payload.content_id'
+  attempts.push({ filter: { must: [{ key: `payload.${key}`, match: { value } }] } })
+  // some variants wrap value in typed object
+  attempts.push({ filter: { must: [{ key, match: { value: { string_value: String(value) } } }] } })
+  attempts.push({ filter: { must: [{ key: `payload.${key}`, match: { value: { string_value: String(value) } } }] } })
+  // try numeric-typed shapes as well (some qdrant builds or client libs expect typed value objects)
+  if (!isNaN(Number(value))) {
+    const n = Number(value)
+    attempts.push({ filter: { must: [{ key, match: { value: n } }] } })
+    attempts.push({ filter: { must: [{ key: `payload.${key}`, match: { value: n } }] } })
+    attempts.push({ filter: { must: [{ key, match: { value: { integer_value: n } } }] } })
+    attempts.push({ filter: { must: [{ key: `payload.${key}`, match: { value: { integer_value: n } } }] } })
+    attempts.push({ filter: { must: [{ key, match: { value: { number_value: n } } }] } })
+    attempts.push({ filter: { must: [{ key: `payload.${key}`, match: { value: { number_value: n } } }] } })
+  }
+
+  let lastErr: any = null
+  for (const body of attempts) {
+    try {
+      const res = await client.post(url, body)
+      // treat 2xx as success
+      if (res && res.status && res.status >= 200 && res.status < 300) return res
+    } catch (err: any) {
+      lastErr = err
+      try { console.warn('deletePointsByPayload attempt failed', { collection, body, status: err?.response?.status, data: err?.response?.data }) } catch {}
+      // try next
+    }
+  }
+  // if all attempts failed, throw last error
+  throw lastErr || new Error('deletePointsByPayload failed')
+}
+
 export async function searchVectors(collection: string, vector: number[], limit = 10, scoreThreshold?: number, vectorName = 'vector_text') {
   // Try multiple request shapes to accommodate different Qdrant API expectations
   const url = `/collections/${encodeURIComponent(collection)}/points/search`;
