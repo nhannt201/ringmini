@@ -121,8 +121,8 @@ export default function Chat() {
     return true
   }
 
-  async function send() {
-    const q = (input || '').trim()
+  async function send(overrideQ?: string) {
+    const q = (overrideQ !== undefined ? String(overrideQ || '') : (input || '')).trim()
     if (!canSend()) return
     if (!q) return
     if (q.length > maxQuestionLength) {
@@ -150,6 +150,7 @@ export default function Chat() {
     }, TIMEOUT_MS)
 
     try {
+      let errorHandled = false
       const resp = await postChat({ query: q, stream: true }, controller.signal)
       if (!resp.ok) {
         const txt = await resp.text()
@@ -287,14 +288,24 @@ export default function Chat() {
               setStreamElapsedSec(null)
             }
           } catch (err: any) {
-            if (!abortByUserRef.current) setMessages(m => [...m, { role: 'assistant', text: 'Lỗi khi xử lý stream: ' + (err?.message || String(err)) }])
+            if (!abortByUserRef.current) {
+              // push structured, user-friendly error message with retry metadata
+              setMessages(m => [...m, { role: 'assistant', text: 'Đã xảy ra sự cố khi xử lý luồng trả lời.', meta: { error: true, canRetry: true, retryFor: q } }])
+              errorHandled = true
+            }
+            throw err
           }
         }
       }
     } catch (e: any) {
       if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current); streamTimerRef.current = null }
       setStreamElapsedSec(null)
-      if (!abortByUserRef.current) setMessages(m => [...m, { role: 'assistant', text: 'Lỗi khi gọi API: ' + (e?.message || String(e)) }])
+      if (!abortByUserRef.current) {
+        // only add error if not already handled by inner parser
+        if (!(e && e._handled) && !((typeof (e) === 'object') && (e as any).handled) && !((typeof (e) === 'object') && (e as any).errorHandled) && !((e as any).message && e.message === 'abort')) {
+          setMessages(m => [...m, { role: 'assistant', text: 'Đã xảy ra sự cố khi gọi API. Vui lòng thử lại.', meta: { error: true, canRetry: true, retryFor: q } }])
+        }
+      }
     } finally {
       clearTimeout(to)
       // clear controller ref when request finished
@@ -397,7 +408,7 @@ export default function Chat() {
                       </div>
                     ) : (
                       <div style={{textAlign:'center',padding:12,maxWidth:280}}>
-                        <div style={{fontSize:18,fontWeight:800,marginBottom:8}}>Xin chào — tôi là Nhẫn Mini</div>
+                        <div style={{fontSize:18,fontWeight:800,marginBottom:8}}>Xin chào — tôi là Nhẫn Nhỏ</div>
                         <div style={{fontSize:13,color:'#333',lineHeight:1.3}}>Tôi có thể giúp gì cho bạn ngày hôm nay?</div>
                       </div>
                     )
@@ -422,6 +433,16 @@ export default function Chat() {
                   streamElapsedSec={streamElapsedSec}
                   titleCacheRef={titleCacheRef}
                   setMessages={setMessages}
+                  onRetry={async (text:string)=>{
+                    try {
+                      // remove the error bubble(s) associated with this retry text
+                      setMessages(prev => prev.filter(m => !(m.meta?.error && (text ? m.meta?.retryFor === text : true))))
+                      // trigger resend
+                      await send(text)
+                    } catch (e) {
+                      // ignore
+                    }
+                  }}
                   onShowAnalysis={(titles: any[]) => {
                     // normalize titles to strings to avoid rendering objects as React children
                     try { setVisibleTitles([]) } catch {}
@@ -435,7 +456,7 @@ export default function Chat() {
 
                   <div style={{display:'flex',gap:8,marginTop:8, alignItems: 'center'}}>
                 <div style={{flex:1,minWidth:0}}>
-                  <PromptInput value={input} setValue={setInput} onSend={send} loading={loading} maxQuestionLength={maxQuestionLength} placeholder="Hỏi Ringmini" inputRef={promptRef} />
+                  <PromptInput value={input} setValue={setInput} onSend={send} loading={loading} maxQuestionLength={maxQuestionLength} placeholder="Hỏi Nhẫn Nhỏ" inputRef={promptRef} />
                 </div>
               </div>
             </div>

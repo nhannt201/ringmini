@@ -2,8 +2,8 @@ import React, { useEffect, useState } from 'react'
 import { isLikelyMarkdown, renderMarkdown } from '../utils/markdown'
 import { linkifyRender } from '../utils/linkify'
 
-export default function ChatShell({ messages, containerRef, currentSummIdRef, streamElapsedSec, titleCacheRef, setMessages, onShowAnalysis }:
-  { messages:any[], containerRef:any, currentSummIdRef:any, streamElapsedSec:number|null, titleCacheRef:any, setMessages:any, onShowAnalysis?: (titles:string[])=>void }){
+export default function ChatShell({ messages, containerRef, currentSummIdRef, streamElapsedSec, titleCacheRef, setMessages, onShowAnalysis, onRetry }:
+  { messages:any[], containerRef:any, currentSummIdRef:any, streamElapsedSec:number|null, titleCacheRef:any, setMessages:any, onShowAnalysis?: (titles:string[])=>void, onRetry?: (text:string)=>void }){
 
   const [isMobile, setIsMobile] = useState<boolean>(false)
   useEffect(() => {
@@ -59,13 +59,26 @@ export default function ChatShell({ messages, containerRef, currentSummIdRef, st
                               <div style={{color:'var(--color-fg)', fontWeight:400}}>Đang tóm tắt...</div>
                             )}
                             {m.id && m.id === currentSummIdRef.current && streamElapsedSec != null && streamElapsedSec > 35 && (
-                              <div style={{marginTop:8,color:'#f97316',fontSize:13}}>Máy chủ đang bận hoặc quá tải, tốc độ có thể chậm — vui lòng dừng và thử lại nếu chờ quá lâu.</div>
+                              <div style={{marginTop:8,color:'#f97316',fontSize:13}}>Máy chủ đang bận hoặc quá tải, tốc độ có thể chậm — vui lòng thử lại nếu chờ quá lâu.</div>
                             )}
                           </div>
                         )
                       }
 
                       // default: plain text
+                      if (m.meta?.error) {
+                        return (
+                          <div>
+                            <div style={{color:'#b91c1c', fontWeight:700, marginBottom:6}}>Đã xảy ra sự cố khi xử lý yêu cầu.</div>
+                            <div style={{display:'flex',gap:8,alignItems:'center'}}>
+                              <div style={{color:'#374151'}}>Có thể do kết nối tới máy chủ. Vui lòng thử lại.</div>
+                              {onRetry && m.meta?.canRetry ? (
+                                <button className="button" style={{marginLeft:8}} onClick={() => onRetry(m.meta?.retryFor || '')}>Thử lại</button>
+                              ) : null}
+                            </div>
+                          </div>
+                        )
+                      }
                       return <div>{finalText}</div>
                     })()}
 

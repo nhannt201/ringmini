@@ -40,7 +40,7 @@ export default function PromptInput({ value, setValue, onSend, loading = false, 
       <button
         type="button"
         className={`prompt-send ${showSend ? 'visible' : ''} ${loading ? 'loading' : ''}`}
-        onClick={onSend}
+        onClick={() => onSend()}
         disabled={!trimmed || loading}
         aria-hidden={!showSend}
         title={showSend ? 'Gửi' : ''}

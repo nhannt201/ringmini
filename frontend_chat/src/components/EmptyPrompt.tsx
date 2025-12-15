@@ -6,9 +6,9 @@ export default function EmptyPrompt({ input, setInput, onSend, loading, maxQuest
   { input: string, setInput: (s: string) => void, onSend: () => void, loading: boolean, maxQuestionLength: number }) {
 
   const examples = [
-    'Tại sao bạn có tên Nhẫn Nhỏ?',
-    'Bạn có thể làm những gì?',
-    'Ai là người sáng lập của bạn?',
+    'Vì sao bạn có tên Nhẫn Nhỏ?',
+    'Bạn có thể làm gì cho tôi?',
+    'Ai đã tạo ra bạn?',
   ]
 
   return (
@@ -22,8 +22,7 @@ export default function EmptyPrompt({ input, setInput, onSend, loading, maxQuest
             Xin chào — tôi là Nhẫn Nhỏ
           </div>
           <div style={{ fontSize: 16, color: '#666', maxWidth: 720 }}>
-            Phiên bản thu gọn của Nhẫn, chắt lọc kiến thức cốt lõi để dễ hiểu và dễ dùng.
-
+            Tôi có thể giúp gì cho bạn hôm nay?
           </div>
         </div>
 
