@@ -95,6 +95,19 @@ export default function Header(){
         <HealthDot ok={health?.mariadb} label="MariaDB" />
         <HealthDot ok={health?.qdrant} label="Qdrant" />
         <HealthDot ok={health?.ollama} label="Ollama" />
+        <HealthDot ok={health?.redis} label="Redis" />
+        <button className="button" style={{marginLeft:8}} onClick={async ()=>{
+          try {
+            const res = await api.post('/admin/redis/clear');
+            if (res.data && res.data.ok) {
+              toast.success('Đã dọn Redis (xóa ' + (res.data.deleted || 0) + ' mục)');
+            } else {
+              toast.error('Dọn Redis thất bại');
+            }
+          } catch (e) {
+            toast.error('Lỗi khi gọi API dọn Redis');
+          }
+        }}>Dọn cache</button>
       </div>
     </div>
   )

@@ -162,9 +162,8 @@ export default function Chat() {
       const dec = new TextDecoder()
       let buf = ''
 
-      // create analysis bubble
+      // prepare analysis id; we will create the analysis bubble only when server indicates a non-cached search
       const analysisId = String(Date.now())
-      setMessages(prev => [...prev, { id: analysisId, role: 'assistant', text: `Đang tìm kiếm thông tin cho câu hỏi...`, meta: { stage: 'analysis', titles: [] } }])
 
       while (true) {
         const { value, done } = await reader.read()
@@ -187,8 +186,24 @@ export default function Chat() {
             const parsed = data ? JSON.parse(data) : null
             if (ev === 'analysis') {
               const titles = parsed?.titles || []
-              // do not display truncation notice inside public bubble
-              setMessages(prev => prev.map(msg => msg.id === analysisId ? ({ ...msg, meta: { ...msg.meta, titles } }) : msg))
+              const cachedFlag = Boolean(parsed?.cached === true || parsed?.used?.cached === true)
+              const cacheId = parsed?.cache_id || parsed?.used?.cache_id || null
+              // If cached, remove any existing analysis bubble; if not cached, ensure it's present with searching text
+              setMessages(prev => {
+                // remove analysis bubbles when cached
+                const withoutAnalysis = cachedFlag ? prev.filter(pm => !(pm.meta?.stage === 'analysis')) : prev
+                if (cachedFlag) {
+                  // still attach titles meta to any remaining analysis-like items if needed
+                  return withoutAnalysis.map(pm => pm.meta?.stage === 'analysis' ? ({ ...pm, meta: { ...pm.meta, titles, cached: cachedFlag, cache_id: cacheId } }) : pm)
+                }
+                // not cached: ensure we have an analysis bubble
+                const has = withoutAnalysis.some(pm => pm.meta?.stage === 'analysis')
+                if (has) {
+                  return withoutAnalysis.map(pm => pm.meta?.stage === 'analysis' ? ({ ...pm, text: 'Đang tìm kiếm thông tin cho câu hỏi...', meta: { ...pm.meta, titles, cached: cachedFlag, cache_id: cacheId } }) : pm)
+                }
+                // append new analysis bubble at end
+                return [...withoutAnalysis, { id: analysisId, role: 'assistant', text: 'Đang tìm kiếm thông tin cho câu hỏi...', meta: { stage: 'analysis', titles, cached: cachedFlag, cache_id: cacheId } }]
+              })
             } else if (ev === 'summarizing') {
                 const summId = String(Date.now() + 1)
                 setMessages(prev => {

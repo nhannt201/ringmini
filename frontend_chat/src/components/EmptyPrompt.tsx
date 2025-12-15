@@ -6,8 +6,8 @@ export default function EmptyPrompt({ input, setInput, onSend, loading, maxQuest
   { input: string, setInput: (s: string) => void, onSend: () => void, loading: boolean, maxQuestionLength: number }) {
 
   const examples = [
-    'Vì sao tôi có tên Nhẫn Nhỏ?',
-    'Bạn có thể làm gì cho tôi?',
+    'Vì sao có tên Nhẫn Nhỏ?',
+    'Bạn có thể làm gì?',
     'Ai đã tạo ra bạn?',
   ]
 
