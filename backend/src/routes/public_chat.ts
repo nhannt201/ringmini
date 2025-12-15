@@ -151,7 +151,7 @@ router.post('/', async (req, res) => {
     // build snippets for model input (server-side only) but do not expose them to client
     const snippets: string[] = [];
     let totalChars = 0;
-    const CHAR_LIMIT = 4500;
+    const CHAR_LIMIT = 9500;
     for (const n of normalized) {
       if (snippets.length >= topK) break;
       const c = contents.find((x:any)=>x.id === n.id);

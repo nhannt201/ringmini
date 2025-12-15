@@ -112,7 +112,7 @@ export async function deletePointsByPayload(collection: string, key: string, val
   throw lastErr || new Error('deletePointsByPayload failed')
 }
 
-export async function searchVectors(collection: string, vector: number[], limit = 10, scoreThreshold?: number, vectorName = 'vector_text') {
+export async function searchVectors(collection: string, vector: number[], limit = 20, scoreThreshold?: number, vectorName = 'vector_text') {
   // Try multiple request shapes to accommodate different Qdrant API expectations
   const url = `/collections/${encodeURIComponent(collection)}/points/search`;
 
