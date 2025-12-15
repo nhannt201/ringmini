@@ -194,7 +194,7 @@ export default function Chat() {
                   const exists = prev.some(pm => pm.meta?.stage === 'summarizing')
                   if (exists) return prev
                   const next = prev.map(pm => pm.id === analysisId ? ({ ...pm, meta: { ...pm.meta, summarizingId: summId } }) : pm)
-                  // initialize summarizing bubble with placeholder text to avoid empty UI while streaming starts
+                  // initialize summarizing bubble with default placeholder text to avoid empty UI while streaming starts
                   return [...next, { id: summId, role: 'assistant', text: '', meta: { stage: 'summarizing' } }]
                 })
                 // start elapsed counter for summarizing bubble
@@ -227,6 +227,26 @@ export default function Chat() {
                   }
                 }
                 if (appended) {
+                  // ensure we have a summarizing bubble to append to; if server didn't send a summarizing event,
+                  // create one on-the-fly so streamed chunks are visible.
+                  if (!currentSummIdRef.current) {
+                    setMessages(prev => {
+                      const exists = prev.some(pm => pm.meta?.stage === 'summarizing')
+                      if (exists) {
+                        const ex = prev.find(pm => pm.meta?.stage === 'summarizing')
+                        if (ex?.id) currentSummIdRef.current = ex.id
+                        return prev
+                      }
+                      const summId = String(Date.now() + Math.floor(Math.random()*1000))
+                      currentSummIdRef.current = summId
+                      currentSummStartRef.current = Date.now()
+                      setStreamElapsedSec(0)
+                      // initialize with default placeholder so UI shows something immediately
+                      if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current) }
+                      streamTimerRef.current = window.setInterval(() => { setStreamElapsedSec(prev => (prev === null ? 1 : prev + 1)) }, 1000)
+                      return [...prev, { id: summId, role: 'assistant', text: 'Đang tóm tắt...', meta: { stage: 'summarizing' } }]
+                    })
+                  }
                   const targetId = currentSummIdRef.current
                   setMessages(prev => prev.map(pm => {
                     if (targetId ? pm.id === targetId : pm.meta?.stage === 'summarizing') {

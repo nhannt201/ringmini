@@ -56,7 +56,7 @@ export default function ChatShell({ messages, containerRef, currentSummIdRef, st
                                   linkifyRender(content, m, titleCacheRef, setMessages)
                                 )
                             ) : (
-                              <div style={{color:'var(--color-fg)', fontWeight:400}}>Đang tóm tắt...</div>
+                              <div style={{color:'var(--color-fg)', fontWeight:400}}>Đang tạo câu trả lời...</div>
                             )}
                             {m.id && m.id === currentSummIdRef.current && streamElapsedSec != null && streamElapsedSec > 35 && (
                               <div style={{marginTop:8,color:'#f97316',fontSize:13}}>Máy chủ đang bận hoặc quá tải, tốc độ có thể chậm — vui lòng dừng và thử lại nếu chờ quá lâu.</div>

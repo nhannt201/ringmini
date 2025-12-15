@@ -398,3 +398,14 @@ router.post('/', async (req, res) => {
 });
 
 export default router;
+
+// Lightweight cancel endpoint to allow frontend best-effort notifications (no-op server-side)
+// This prevents 404 errors when the frontend sends a cancel request.
+router.post('/cancel', async (req, res) => {
+  try {
+    // currently no global registry of upstream streams; this endpoint is best-effort and returns OK.
+    res.json({ ok: true });
+  } catch (e:any) {
+    res.status(500).json({ ok: false });
+  }
+});
