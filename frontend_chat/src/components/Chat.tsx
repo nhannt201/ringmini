@@ -2,6 +2,11 @@ import React, { useEffect, useRef, useState } from 'react'
 import { postChat, fetchChatSettings } from '../api'
 import { isLikelyMarkdown, renderMarkdown } from '../utils/markdown'
 import { linkifyRender } from '../utils/linkify'
+import EmptyPrompt from './EmptyPrompt'
+import ChatShell from './ChatShell'
+import Logo from './Logo'
+import PromptInput from './PromptInput'
+import Chip from './Chip'
 
 type Msg = { id?: string, role: 'user' | 'assistant', text: string, meta?: any }
 
@@ -11,21 +16,91 @@ export default function Chat() {
   const [loading, setLoading] = useState(false)
   const [disabledUntil, setDisabledUntil] = useState<number | null>(null)
   const [maxQuestionLength, setMaxQuestionLength] = useState(500)
-  const [modelSwitchThreshold, setModelSwitchThreshold] = useState<number | null>(null)
+  
   const [streamElapsedSec, setStreamElapsedSec] = useState<number | null>(null)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const streamTimerRef = useRef<number | null>(null)
   const currentSummStartRef = useRef<number | null>(null)
   const currentSummIdRef = useRef<string | null>(null)
   const titleCacheRef = useRef<Record<string,string|null>>({})
+  const [showFullHistory, setShowFullHistory] = useState(true)
+  const [visibleTitles, setVisibleTitles] = useState<string[]>([])
+  const titleTimersRef = useRef<number[]>([])
+
+  // computed views
+  const userMessages = messages.filter(m => m.role === 'user')
+
+  // collapsed view shows last pair: last user message and the assistant reply right after it (if any)
+  const collapsedMessages = (() => {
+    if (!messages.length) return []
+    let lastUserIndex = -1
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === 'user') { lastUserIndex = i; break }
+    }
+    if (lastUserIndex === -1) return []
+    const out: typeof messages = []
+    out.push(messages[lastUserIndex])
+    if (messages[lastUserIndex + 1] && messages[lastUserIndex + 1].role === 'assistant') out.push(messages[lastUserIndex + 1])
+    return out
+  })()
+
+  const displayedMessages = showFullHistory ? messages : collapsedMessages
+
+  const leftAnalysis = messages.slice().reverse().find(m => m.meta?.stage === 'analysis')
+  const leftSummarizing = messages.slice().reverse().find(m => m.meta?.stage === 'summarizing')
+  const MAX_CHIPS_SHOWN = 5
+  const shownTitles = visibleTitles.slice(0, MAX_CHIPS_SHOWN)
+  const remainingTitlesCount = Math.max(0, visibleTitles.length - shownTitles.length)
+  const leftStatus = (() => {
+    if (leftAnalysis && !leftSummarizing) return 'Đang tìm kiếm thông tin cho câu hỏi...'
+    if (leftSummarizing) return 'Đang tóm tắt...'
+    if (loading) return 'Trợ lý đang trả lời…'
+    return (messages.filter(m=>m.role==='assistant').slice(-1)[0]?.text) ? 'Trợ lý đã trả lời' : 'Chưa có phản hồi'
+  })()
 
   useEffect(() => {
-    (async ()=>{
+    (async () => {
       const s = await fetchChatSettings()
       if (s?.max_question_length) setMaxQuestionLength(s.max_question_length)
-      if (s?.model_switch_threshold !== undefined) setModelSwitchThreshold(Number(s.model_switch_threshold))
     })()
   }, [])
+
+  // load persisted chat history (if any)
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('ringmini_chat_history')
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (Array.isArray(parsed) && parsed.length > 0) setMessages(parsed)
+      }
+    } catch (err) {
+      // ignore parse errors
+    }
+  }, [])
+
+  // persist messages to localStorage so history is restored across reloads
+  useEffect(() => {
+    try { localStorage.setItem('ringmini_chat_history', JSON.stringify(messages || [])) } catch {}
+  }, [messages])
+
+  // stagger in title chips when leftAnalysis updates
+  useEffect(() => {
+    // clear timers and reveal new titles only when there are titles to show
+    titleTimersRef.current.forEach(t => clearTimeout(t))
+    titleTimersRef.current = []
+    const titles = leftAnalysis?.meta?.titles || []
+    if (!Array.isArray(titles) || titles.length === 0) return
+    // reset visible titles when we have new titles arriving
+    setVisibleTitles([])
+    // reveal each with a small stagger
+    titles.forEach((t: any, idx: number) => {
+      const to = window.setTimeout(() => {
+        setVisibleTitles(prev => [...prev, typeof t === 'string' ? t : (t.title || t)])
+      }, idx * 120)
+      titleTimersRef.current.push(to)
+    })
+    return () => { titleTimersRef.current.forEach(t => clearTimeout(t)); titleTimersRef.current = [] }
+  }, [leftAnalysis?.meta?.titles])
 
   // simple rate-limit: no more than 1 message every 1500ms, and track per-minute cap
   const recentSends = useRef<number[]>([])
@@ -47,22 +122,27 @@ export default function Chat() {
 
   async function send() {
     const q = (input || '').trim()
+    if (!canSend()) return
     if (!q) return
     if (q.length > maxQuestionLength) {
       setMessages(m => [...m, { role: 'assistant', text: `Câu hỏi quá dài (tối đa ${maxQuestionLength} ký tự)` }])
       return
     }
-    if (!canSend()) return
-
+    // keep full history visible when sending (preserve prior messages)
+    // clear left reference chips until new analysis results arrive
+    setVisibleTitles([])
+    // immediately append the user's message so it's visible, but avoid accidental duplicates
+    setMessages(prev => {
+      const last = prev[prev.length - 1]
+      if (last && last.role === 'user' && String(last.text).trim() === q) return prev
+      return [...prev, { role: 'user', text: q }]
+    })
     recentSends.current.push(Date.now())
-    setDisabledUntil(Date.now() + 1500)
-    setMessages(m => [...m, { role: 'user', text: q }])
     setInput('')
     setLoading(true)
 
     const controller = new AbortController()
     const TIMEOUT_MS = 300000
-    // start a fallback abort after TIMEOUT_MS; elapsed counter will start when summarizing event arrives
     const to = setTimeout(() => {
       try { controller.abort() } catch {}
     }, TIMEOUT_MS)
@@ -146,9 +226,8 @@ export default function Chat() {
                 }
                 if (appended) setMessages(prev => prev.map(pm => {
                   if (pm.meta?.stage === 'summarizing') {
-                    const placeholder = 'Đang tóm tắt...'
-                    const current = pm.text || ''
-                    const newText = current === placeholder ? appended : (current + appended)
+                    const current = pm.text ?? ''
+                    const newText = current.length === 0 ? appended : (current + appended)
                     return { ...pm, text: newText }
                   }
                   return pm
@@ -200,99 +279,79 @@ export default function Chat() {
   }
 
   function newChat() {
+    // full reset: clear messages, input, loading and any timers/state that might disable the prompt
     setMessages([])
+    setInput('')
+    setLoading(false)
+    setDisabledUntil(null)
+    setStreamElapsedSec(null)
+    setVisibleTitles([])
+    recentSends.current = []
+    // clear any title reveal timers
+    titleTimersRef.current.forEach(t => clearTimeout(t))
+    titleTimersRef.current = []
+    // clear stream timer if running
+    if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current); streamTimerRef.current = null }
+    currentSummIdRef.current = null
+    currentSummStartRef.current = null
+    // ensure history view visible
+    setShowFullHistory(true)
   }
 
   return (
-    <div className="chat-shell">
-      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
-        <div style={{fontWeight:700}}>Nhẫn Mini</div>
+    <div className={`chat-root ${messages.length ? 'with-messages' : 'empty'}`}>
+      {messages.length === 0 ? (
+        <EmptyPrompt input={input} setInput={setInput} onSend={send} loading={loading} maxQuestionLength={maxQuestionLength} />
+      ) : (
         <div>
-          <button className="button" onClick={newChat}>Tạo chat mới</button>
-        </div>
-      </div>
+          <div className="two-col">
+            <div className="left-panel">
+              <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:0}}>
+                {
+                  // Logo should animate (loop/play) while analysis/summarizing or loading
+                }
+                <Logo size={260} loop={(!!leftAnalysis || !!leftSummarizing || loading)} autoplay={(!!leftAnalysis || !!leftSummarizing || loading)} />
+                <div className="left-name" style={{fontWeight:700,fontSize:18}}>Nhẫn Mini</div>
+                <div className="left-status">
+                  {/* Reference info header + title chips (only show when we have visible titles) */}
+                  {visibleTitles && visibleTitles.length > 0 && (
+                    <>
+                      <div style={{fontSize:13,fontWeight:700,marginBottom:6}}>Thông tin tham chiếu</div>
+                      <div className="left-chips" style={{display:'flex',flexDirection:'column',gap:8,overflow:'visible',padding:'8px 0',width:'100%'}}>
+                        {shownTitles.map((t:string, idx:number) => (
+                          <Chip key={idx} className="show left-chip">{t}</Chip>
+                        ))}
+                        {remainingTitlesCount > 0 && (
+                          <div style={{marginTop:6,fontSize:13,color:'var(--color-muted-700)'}}>và {remainingTitlesCount} kết quả khác</div>
+                        )}
+                      </div>
+                    </>
+                  )}
 
-      <div className="center-greet">
-        {messages.length === 0 ? (
-          <div>
-            <h2>Xin chào, mình là Nhẫn Mini</h2>
-            <div>Mình có thể giúp gì cho bạn?</div>
-          </div>
-        ) : null}
-      </div>
-
-      <div ref={containerRef} className="chat-area" style={{flex: 1, overflowY: 'auto', paddingBottom: 8}}>
-        {messages.map((m, i) => {
-            const isAssistant = m.role === 'assistant'
-            return (
-              <div key={m.id || i} style={{display:'flex',flexDirection:'column',alignItems: isAssistant ? 'flex-end' : 'flex-start', gap:6}}>
-                <div className={"bubble " + (m.role === 'user' ? 'user' : 'assistant')}>
-                  <div style={{display:'flex',alignItems:'center',gap:8,fontWeight:700, fontSize:12, marginBottom:6}}>
-                    <div>{m.role === 'user' ? 'Bạn' : 'Trợ lý'}</div>
-                    {isAssistant && (
-                      (m.meta?.stage === 'summarizing' && m.id && m.id === currentSummIdRef.current) ? (
-                        <div style={{fontSize:12, color:'#0b7285', marginLeft:8, marginRight:6}}>({streamElapsedSec ?? 0}s)</div>
-                      ) : (m.meta?.elapsedSec != null ? (
-                        <div style={{fontSize:12, color:'#0b7285', marginLeft:8, marginRight:6}}>({m.meta.elapsedSec}s)</div>
-                      ) : null)
-                    )}
-                  </div>
-                  <div>
-                    {(() => {
-                      const finalText = m.text || ''
-                      const showMarkdown = (m.meta?.elapsedSec != null) && isLikelyMarkdown(finalText)
-                      if (showMarkdown) return <div dangerouslySetInnerHTML={{ __html: renderMarkdown(finalText) }} />
-
-                      // plain text: linkify URLs and optionally fetch titles
-                      return linkifyRender(finalText, m, titleCacheRef, setMessages)
-                    })()}
-
-                    {/* Show analysis titles (sources) when present */}
-                    {m.meta?.stage === 'analysis' && Array.isArray(m.meta?.titles) && m.meta.titles.length > 0 && (() => {
-                      const all = m.meta.titles as any[]
-                      const total = all.length
-                      const maxShow = 5
-                      const shown = all.slice(0, maxShow)
-                      return (
-                        <div style={{marginTop:8,fontSize:13,color:'#333'}}>
-                          <div style={{fontSize:12,color:'#555',marginBottom:6}}>Tìm kiếm — nguồn ({total} kết quả):</div>
-                          {shown.map((t:any, idx:number) => (
-                            <div key={idx} style={{marginBottom:6}}>
-                              <div style={{fontWeight:700,fontSize:13}}>{idx+1}. {typeof t === 'string' ? t : (t.title || t)}</div>
-                            </div>
-                          ))}
-                          {total > maxShow && (
-                            <div style={{marginTop:6,fontSize:13,color:'#555'}}>và {total - maxShow} kết quả khác</div>
-                          )}
-                        </div>
-                      )
-                    })()}
-                    {/* If summarizing has been running too long, show a friendly warning */}
-                    {isAssistant && m.meta?.stage === 'summarizing' && m.id && m.id === currentSummIdRef.current && streamElapsedSec != null && streamElapsedSec > 60 && (
-                      <div style={{marginTop:8,color:'#f97316',fontSize:13}}>Máy chủ đang bận hoặc quá tải, tốc độ có thể chậm — vui lòng dừng và thử lại nếu chờ quá lâu.</div>
-                    )}
-                  </div>
+                  {/* left panel shows only reference info (chips); summarizing and timers are shown in history chat */}
                 </div>
               </div>
-            )
-        })}
-      </div>
+            </div>
 
-      
+            <div className="right-panel">
+                <div style={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:8,marginBottom:8}}>
+                <div style={{fontWeight:700,marginRight:'auto'}}>Cuộc trò chuyện</div>
+                <button className="button" style={{marginLeft:8}} onClick={newChat}>Tạo chat mới</button>
+              </div>
 
-      <div style={{display:'flex',gap:8,marginTop:8, alignItems: 'center'}}>
-        <input className="input" placeholder="Nhập câu hỏi..." value={input} onChange={e=>setInput(e.target.value)} disabled={loading} onKeyDown={e=>{
-          if (e.key === 'Enter') {
-            e.preventDefault()
-            const trimmed = (input || '').trim()
-            if (!loading && trimmed && !(trimmed.length > (maxQuestionLength || 500))) send()
-          }
-        }} style={{flex:1,minWidth:0}} />
-        <button style={{flex:'0 0 auto'}} className={"button " + (loading || !input.trim() ? 'disabled' : '')} onClick={send} disabled={loading || !input.trim()}> {loading ? 'Đang...' : 'Gửi'}</button>
-      </div>
-      <div style={{marginTop:12,fontSize:12,color:'#666',textAlign:'center'}}>
-        Nhẫn Mini là sản phẩm thử nghiệm xem trước — có thể còn sai sót. Vui lòng kiểm tra thông tin trước khi sử dụng.
-      </div>
+              <div className={`chat-shell-holder`}>
+                <ChatShell messages={displayedMessages} containerRef={containerRef} currentSummIdRef={currentSummIdRef} streamElapsedSec={streamElapsedSec} titleCacheRef={titleCacheRef} setMessages={setMessages} />
+              </div>
+
+              <div style={{display:'flex',gap:8,marginTop:8, alignItems: 'center'}}>
+                <div style={{flex:1,minWidth:0}}>
+                  <PromptInput value={input} setValue={setInput} onSend={send} loading={loading} maxQuestionLength={maxQuestionLength} placeholder="Hỏi Ringmini" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

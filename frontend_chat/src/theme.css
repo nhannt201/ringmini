@@ -1,0 +1,33 @@
+/* Theme variables for Ringmini frontend_chat */
+:root{
+  /* Primary palette (user-provided): */
+  --color-muted: #a1adb7; /* neutral / secondary */
+  --color-primary: #2b90e3; /* blue primary */
+  --color-bg: #ffffff; /* white */
+  --color-fg: #0f172a; /* dark foreground (black-like) */
+
+  /* Derived variants */
+  --color-primary-600: #1f7fd1;
+  --color-primary-400: #62b4ff;
+  --color-muted-700: #8d98a2;
+  --color-muted-300: #c7ced6;
+
+  /* Surfaces and accents */
+  --surface-1: #ffffff;
+  --surface-2: #fbfdff;
+  --border-subtle: rgba(15,23,42,0.04);
+
+  /* Shadows */
+  --shadow-1: 0 8px 24px rgba(2,6,23,0.06);
+  --shadow-2: 0 14px 40px rgba(2,6,23,0.12);
+
+  /* Input */
+  --input-padding: 8px;
+
+  /* Sizes */
+  --border-radius-lg: 14px;
+  --border-radius-md: 10px;
+}
+
+/* Prefer dark text on light backgrounds */
+body{background:var(--surface-2);color:var(--color-fg)}

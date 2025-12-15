@@ -1,0 +1,84 @@
+/* PromptInput styles */
+.prompt-input {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  background: var(--surface-1);
+  /* stronger outer shadow and subtle border to separate from white page background */
+  box-shadow: var(--shadow-2), var(--shadow-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--border-radius-lg);
+  padding: 8px 48px 8px 12px;
+  box-sizing: border-box;
+}
+
+.prompt-input.disabled {
+  opacity: 0.85;
+}
+
+/* spinner shown inside send button when loading */
+.prompt-send.loading{ /* keep visible, show spinner */ }
+.prompt-send.loading .spin{ animation: spin 900ms linear infinite; color: white }
+@keyframes spin { from { transform: rotate(0deg) } to { transform: rotate(360deg) } }
+
+.prompt-textarea {
+  width: 100%;
+  min-height: 44px;
+  max-height: 140px;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--color-fg);
+  font-family: inherit;
+  font-weight: 400;
+}
+
+.prompt-textarea::placeholder {
+  color: var(--color-muted-300);
+  font-family: inherit;
+  font-weight: 400;
+  opacity: 1;
+}
+
+.prompt-send {
+  position: absolute;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 36px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, var(--color-primary) 0%, var(--color-primary-400) 100%);
+  border: none;
+  box-shadow: 0 6px 12px rgba(43,144,227,0.18);
+  cursor: pointer;
+  color: white;
+  transition: opacity 120ms ease, transform 120ms ease;
+  opacity: 0;
+  transform: translateY(2px);
+}
+
+.prompt-send.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.prompt-send:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.prompt-input:focus-within {
+  box-shadow: 0 18px 48px rgba(2,6,23,0.16), 0 6px 18px rgba(2,6,23,0.08);
+  border-color: rgba(59,130,246,0.18);
+}
+
+@media (max-width: 420px) {
+  .prompt-textarea{font-size:13px}
+  .prompt-send{width:34px;height:30px;right:6px}
+}

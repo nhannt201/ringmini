@@ -1,0 +1,50 @@
+import React, { KeyboardEvent } from 'react'
+import './PromptInput.css'
+import { ArrowRight, Loader } from 'lucide-react'
+
+type Props = {
+  value: string
+  setValue: (s: string) => void
+  onSend: () => void
+  loading?: boolean
+  maxQuestionLength?: number
+  placeholder?: string
+}
+
+export default function PromptInput({ value, setValue, onSend, loading = false, maxQuestionLength = 500, placeholder = 'Hỏi Ringmini' }: Props){
+  const trimmed = (value || '').trim()
+  // show send button when there's text or when loading (loader replaces icon)
+  const showSend = !!trimmed || loading
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      if (!loading && trimmed && !(trimmed.length > (maxQuestionLength || 500))) onSend()
+    }
+  }
+
+  return (
+    <div className={`prompt-input ${loading ? 'disabled' : ''}`}>
+      <textarea
+        className="prompt-textarea"
+        placeholder={placeholder}
+        value={value}
+        onChange={e => setValue(e.target.value)}
+        onKeyDown={handleKeyDown}
+        disabled={loading}
+        aria-label={placeholder}
+      />
+
+      <button
+        type="button"
+        className={`prompt-send ${showSend ? 'visible' : ''} ${loading ? 'loading' : ''}`}
+        onClick={onSend}
+        disabled={!trimmed || loading}
+        aria-hidden={!showSend}
+        title={showSend ? 'Gửi' : ''}
+      >
+        {loading ? <Loader size={18} className="spin" /> : <ArrowRight size={18} />}
+      </button>
+    </div>
+  )
+}

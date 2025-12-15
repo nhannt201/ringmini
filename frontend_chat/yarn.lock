@@ -439,6 +439,24 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@lottiefiles/dotlottie-react@npm:^0.17.10":
+  version: 0.17.10
+  resolution: "@lottiefiles/dotlottie-react@npm:0.17.10"
+  dependencies:
+    "@lottiefiles/dotlottie-web": "npm:0.58.1"
+  peerDependencies:
+    react: ^17 || ^18 || ^19
+  checksum: 10c0/4a7f4714657324c5ee3d0cd0ad688fae1a1610cf67a9b26551a050ef14bdfa43b79ac8e151781676780504875cfe8242ca7ee8ba0cf20e3b99f7d2c76b6de0b2
+  languageName: node
+  linkType: hard
+
+"@lottiefiles/dotlottie-web@npm:0.58.1":
+  version: 0.58.1
+  resolution: "@lottiefiles/dotlottie-web@npm:0.58.1"
+  checksum: 10c0/ceef00bf4474296a477e7c9e5bbbef5ea53d319b8e5e5f276ce1ce97895b32c8541e0b4ba9562aa5230e0c222afa240c68c687546a0fb9f0ab81437a6e2f604f
+  languageName: node
+  linkType: hard
+
 "@npmcli/agent@npm:^4.0.0":
   version: 4.0.0
   resolution: "@npmcli/agent@npm:4.0.0"
@@ -1043,10 +1061,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "frontend_chat@workspace:."
   dependencies:
+    "@lottiefiles/dotlottie-react": "npm:^0.17.10"
     "@types/react": "npm:18.0.28"
     "@types/react-dom": "npm:18.0.11"
     "@vitejs/plugin-react": "npm:4.0.0"
     axios: "npm:^1.4.0"
+    lucide-react: "npm:^0.561.0"
     react: "npm:18.2.0"
     react-dom: "npm:18.2.0"
     typescript: "npm:5.1.6"
@@ -1290,6 +1310,15 @@ __metadata:
   dependencies:
     yallist: "npm:^3.0.2"
   checksum: 10c0/89b2ef2ef45f543011e38737b8a8622a2f8998cddf0e5437174ef8f1f70a8b9d14a918ab3e232cb3ba343b7abddffa667f0b59075b2b80e6b4d63c3de6127482
+  languageName: node
+  linkType: hard
+
+"lucide-react@npm:^0.561.0":
+  version: 0.561.0
+  resolution: "lucide-react@npm:0.561.0"
+  peerDependencies:
+    react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
+  checksum: 10c0/d23c96a543bdb1e11cec1f05a631f86f961f2ee17a10da42e7c297bb06c5f1587a1b66927f58082c67d8edc0749b0a5e44e543b461deab9db19d22fb9ca93cd7
   languageName: node
   linkType: hard
 

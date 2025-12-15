@@ -1,6 +1,6 @@
 import React from 'react'
 
-export function linkifyRender(finalText: string, msg: any, titleCacheRef: React.MutableRefObject<Record<string,string|null>>, setMessages: (fn: any)=>void) {
+export function linkifyRender(finalText: string, msg: any, _titleCacheRef?: any, _setMessages?: any) {
   if (!finalText) return finalText
   const urlRegex = /((https?:\/\/)?[\w.-]+\.[a-z]{2,6}(?:\/[\w\-./?%&=+#]*)?)/ig
   const parts: any[] = []
@@ -14,24 +14,13 @@ export function linkifyRender(finalText: string, msg: any, titleCacheRef: React.
     let stripped = url
     let suffix = ''
     while (stripped.length > 0 && /[\.\,\?\!\:\;\)\]]/.test(stripped.charAt(stripped.length-1))) {
-      // move trailing punctuation to suffix (preserve order)
       suffix = stripped.charAt(stripped.length-1) + suffix
       stripped = stripped.slice(0, -1)
     }
     const href = /^https?:\/\//i.test(stripped) ? stripped : ('http://' + stripped)
-    const display = titleCacheRef.current[href] ?? stripped
-    parts.push(<a key={idx} href={href} target="_blank" rel="noopener noreferrer" style={{color:'#0b5394'}}>{display}</a>)
+    // render simple anchor using the matched text (no title fetching)
+    parts.push(<a key={idx} href={href} target="_blank" rel="noopener noreferrer" style={{color:'var(--color-primary)'}}>{stripped}</a>)
     if (suffix) parts.push(suffix)
-    if (msg.meta?.elapsedSec != null && titleCacheRef.current[href] === undefined) {
-      // mark as pending to avoid duplicate fetches
-      titleCacheRef.current[href] = null
-      fetch('/api/fetch-title?url=' + encodeURIComponent(href)).then(r=>r.json()).then(j=>{
-        const t = j?.title || null
-        // store title (or null) and trigger a re-render so anchors keep href but display the title
-        titleCacheRef.current[href] = t || null
-        try { setMessages((prev:any)=> prev.map((pm:any)=> pm)) } catch {}
-      }).catch(()=>{ titleCacheRef.current[href] = null })
-    }
     lastIndex = idx + url.length
   }
   if (lastIndex < finalText.length) parts.push(finalText.slice(lastIndex))
