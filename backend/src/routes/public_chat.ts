@@ -3,7 +3,8 @@ import pool from '@/db';
 import crypto from 'crypto';
 import { embedText } from '@/services/ollama';
 import { createEphemeralToken, validateEphemeralTokenAndConsume } from '@/services/ephemeral_token';
-import { searchVectors, getCollectionInfo, chooseVectorName } from '@/services/qdrant';
+import { searchVectors, getCollectionInfo, chooseVectorName, upsertPoint } from '@/services/qdrant';
+import redisClient from '@/services/redis_client';
 import { generateText } from '@/services/ollama_gen';
 import axios from 'axios';
 import { OLLAMA_HOST } from '@/config';
@@ -100,6 +101,64 @@ router.post('/', async (req, res) => {
     const safeUserQuery = sanitizeForPrompt(userQuery);
     // embed sanitized query
     const vector = await embedText(safeUserQuery);
+
+    // --- check semantic cache (Qdrant + Redis) for fast replies ---
+    try {
+      if (redisClient) {
+        const cacheCollection = 'public_chat_cache';
+        try {
+          const info = await getCollectionInfo(cacheCollection);
+          const vName = chooseVectorName(info, 'vector_text');
+          const qres = await searchVectors(cacheCollection, vector, 1, 0.80, vName);
+          const hits = qres?.result || qres?.points || qres?.data || qres || [];
+          if (hits && hits.length) {
+            const hit = hits[0];
+            const cacheId = hit.payload?.cache_id ?? hit.payload?.cacheId ?? null;
+            if (cacheId) {
+              const cached = await redisClient.get(`public:cache:${cacheId}`);
+              if (cached) {
+                // fast path: return cached response (simulate streaming if requested)
+                if (req.body && req.body.stream) {
+                  try { res.setHeader('X-Accel-Buffering', 'no'); } catch (e) {}
+                  try { req.socket?.setTimeout(0); } catch (e) {}
+                  try { (res as any).socket?.setTimeout(0); } catch (e) {}
+                  res.setHeader('Content-Type', 'text/event-stream');
+                  res.setHeader('Cache-Control', 'no-cache');
+                  res.setHeader('Connection', 'keep-alive');
+                  res.flushHeaders?.();
+
+                  // analysis event (cached)
+                  res.write(`event: analysis\ndata: ${JSON.stringify({ titles: [], cached: true, cache_id: cacheId })}\n\n`);
+                  // summarizing event
+                  res.write(`event: summarizing\ndata: ${JSON.stringify({ status: 'summarizing', cached: true })}\n\n`);
+                  // stream cached response in small chunks to simulate streaming
+                  const text = String(cached || '');
+                  const CHUNK = 256;
+                  for (let i = 0; i < text.length; i += CHUNK) {
+                    const part = text.slice(i, i + CHUNK);
+                    try { res.write(`event: stream\ndata: ${JSON.stringify({ chunk: part })}\n\n`) } catch (e) {}
+                    // small pause to simulate streaming
+                    // eslint-disable-next-line no-await-in-loop
+                    await new Promise(r => setTimeout(r, 15));
+                  }
+                  // done
+                  const result = { response: text, used: { cached: true, cache_id: cacheId } };
+                  res.write(`event: done\ndata: ${JSON.stringify(result)}\n\n`);
+                  res.end();
+                  return;
+                } else {
+                  return res.json({ response: cached, used: { cached: true, cache_id: cacheId } });
+                }
+              }
+            }
+          }
+        } catch (e) {
+          // ignore cache lookup errors
+        }
+      }
+    } catch (e) {
+      // ignore
+    }
     // perform search — either single collection or across all collections when publicPrimary === 'all'
     const normalized: any[] = [];
     const publicAll = publicPrimary && String(publicPrimary).toLowerCase() === 'all';
@@ -364,6 +423,23 @@ router.post('/', async (req, res) => {
       const finalResponse = extractResponse(processedFinal);
 
       const result = { response: finalResponse, used: { snippetsCount: snippets.length, topK: topK, charUsed: totalChars, used_secondary: usedSecondary } };
+      // store in Redis + Qdrant cache (best-effort)
+      try {
+          if (redisClient) {
+          const cacheId = crypto.randomBytes(12).toString('hex');
+          // cache TTL: 60 minutes
+          await redisClient.set(`public:cache:${cacheId}`, String(finalResponse || ''), 'EX', 60 * 60);
+          try {
+            const cacheCollection = 'public_chat_cache';
+            // upsert into qdrant cache collection so semantic lookup can find this response for similar queries
+            await upsertPoint(cacheCollection, { id: cacheId, vector, payload: { cache_id: cacheId, question: String(safeUserQuery).slice(0, 500) } }, 'vector_text');
+          } catch (qe) {
+            // ignore qdrant cache upsert errors
+          }
+        }
+      } catch (re) {
+        // ignore redis errors
+      }
       res.write(`event: done\ndata: ${JSON.stringify(result)}\n\n`);
       res.end();
       return;
@@ -389,6 +465,18 @@ router.post('/', async (req, res) => {
       return String(a);
     }
     const finalResponse = extractResponseNonStream(answer);
+    // store in Redis + Qdrant cache (best-effort)
+    try {
+      if (redisClient) {
+      const cacheId = crypto.randomBytes(12).toString('hex');
+      // cache TTL: 60 minutes
+      await redisClient.set(`public:cache:${cacheId}`, String(finalResponse || ''), 'EX', 60 * 60);
+        try {
+          const cacheCollection = 'public_chat_cache';
+          await upsertPoint(cacheCollection, { id: cacheId, vector, payload: { cache_id: cacheId, question: String(safeUserQuery).slice(0, 500) } }, 'vector_text');
+        } catch (qe) {}
+      }
+    } catch (re) {}
     const result = { response: finalResponse, used: { snippetsCount: snippets.length, topK: topK, charUsed: totalChars, used_secondary: usedSecondary } };
     res.json(result);
   } catch (e:any) {
