@@ -118,7 +118,7 @@ router.put('/:id', async (req, res) => {
   // require title/content/keywords to be present on update as well
   if (!title || !content || !keywords) return res.status(400).json({ error: 'title, content and keywords required' });
   if (title && String(title).length > 180) return res.status(400).json({ error: 'title too long' });
-  if (content && String(content).length > 2000) return res.status(400).json({ error: 'content too long' });
+  if (content && String(content).length > 5000) return res.status(400).json({ error: 'content too long' });
   const conn = await pool.getConnection();
   try {
     // fetch existing record to detect collection moves
