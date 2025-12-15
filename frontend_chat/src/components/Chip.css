@@ -4,7 +4,8 @@
   gap:10px;
   padding:10px 14px;
   border-radius:12px;
-  background: var(--surface-1, #fff);
+  /* use surface-2 so chips contrast with default surface-1 background */
+  background: var(--surface-2, #f6f9fc);
   border: 1px solid var(--border-subtle, rgba(0,0,0,0.08));
   color: var(--color-fg, #111);
   font-size:13px;
@@ -37,6 +38,13 @@
   box-sizing:border-box;
   padding:10px 12px;
   justify-content:flex-start;
+}
+
+/* example chip variant used on empty prompt */
+.chip-component.example-chip{
+  background: linear-gradient(90deg, rgba(43,144,227,0.08), rgba(43,144,227,0.03));
+  border-color: rgba(43,144,227,0.12);
+  color: var(--color-fg);
 }
 
 /* ensure label uses available width and ellipsizes */

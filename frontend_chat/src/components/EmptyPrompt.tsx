@@ -6,9 +6,9 @@ export default function EmptyPrompt({ input, setInput, onSend, loading, maxQuest
   { input: string, setInput: (s:string)=>void, onSend: ()=>void, loading: boolean, maxQuestionLength: number }){
 
   const examples = [
-    'Tóm tắt nội dung văn bản này giúp tôi',
-    'Tìm các nguồn tham khảo về công nghệ X',
-    'Viết email ngắn xin phép nghỉ phép',
+    'Tại sao có tên Nhẫn Mini?',
+    'Bạn có thể làm những gì?',
+    'Ai là người sáng lập của bạn?',
   ]
 
   return (
@@ -31,7 +31,7 @@ export default function EmptyPrompt({ input, setInput, onSend, loading, maxQuest
 
           <div style={{width:'100%',display:'flex',gap:8,justifyContent:'center',marginTop:6}}>
             <div style={{flex:1,minWidth:0}}>
-              <PromptInput value={input} setValue={setInput} onSend={onSend} loading={loading} maxQuestionLength={maxQuestionLength} placeholder="Hỏi Ringmini" />
+              <PromptInput value={input} setValue={setInput} onSend={onSend} loading={loading} maxQuestionLength={maxQuestionLength} placeholder="Hỏi Nhẫn Mini" />
             </div>
           </div>
         </div>
