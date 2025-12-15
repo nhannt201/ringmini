@@ -26,6 +26,7 @@ export default function Chat() {
   const [showFullHistory, setShowFullHistory] = useState(true)
   const [visibleTitles, setVisibleTitles] = useState<string[]>([])
   const titleTimersRef = useRef<number[]>([])
+  const promptRef = useRef<HTMLTextAreaElement | null>(null)
 
   // computed views
   const userMessages = messages.filter(m => m.role === 'user')
@@ -52,14 +53,9 @@ export default function Chat() {
   const shownTitles = visibleTitles.slice(0, MAX_CHIPS_SHOWN)
   const remainingTitlesCount = Math.max(0, visibleTitles.length - shownTitles.length)
   const lastUserQuestion = userMessages.length ? userMessages[userMessages.length - 1].text : ''
-  const leftStatus = (() => {
-    if (leftAnalysis && !leftSummarizing) {
-      return lastUserQuestion ? `Đang tìm kiếm thông tin cho câu hỏi "${String(lastUserQuestion)}"` : 'Đang tìm kiếm thông tin cho câu hỏi...'
-    }
-    if (leftSummarizing) return 'Đang tóm tắt...'
-    if (loading) return 'Đang xử lý...'
-    return 'Chưa có phản hồi'
-  })()
+
+
+  
 
   useEffect(() => {
     (async () => {
@@ -278,6 +274,8 @@ export default function Chat() {
       if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current); streamTimerRef.current = null }
       setStreamElapsedSec(null)
       setLoading(false)
+      // ensure prompt is enabled and focused after response completes
+      try { setTimeout(() => { promptRef.current?.focus() }, 50) } catch {}
     }
   }
 
@@ -311,9 +309,10 @@ export default function Chat() {
             <div className="left-panel">
               <div style={{display:'flex',flexDirection:'column',alignItems:'center',gap:0}}>
                 {
-                  // Logo should animate (loop/play) while analysis/summarizing or loading
+                  // Logo should animate (loop/play) while analysis/summarizing or loading,
+                  // but stop if we received an explicit "no results" assistant reply
                 }
-                <Logo size={260} loop={(!!leftAnalysis || !!leftSummarizing || loading)} autoplay={(!!leftAnalysis || !!leftSummarizing || loading)} />
+                <Logo size={260} loop={loading} autoplay={true} />
                 <div className="left-status" style={{width:'100%',paddingTop:8}}>
                   {/* Reference info header + title chips (only show when we have visible titles) */}
                   {visibleTitles && visibleTitles.length > 0 ? (
@@ -329,10 +328,24 @@ export default function Chat() {
                       </div>
                     </>
                   ) : (
-                    <div style={{textAlign:'center',padding:12,maxWidth:280}}>
-                      <div style={{fontSize:18,fontWeight:800,marginBottom:8}}>Xin chào — tôi là Nhẫn Mini</div>
-                      <div style={{fontSize:13,color:'#333',lineHeight:1.3}}>Nhập câu hỏi của bạn bên phải để bắt đầu hoặc chọn một ví dụ trong giao diện.</div>
-                    </div>
+                    /* Show searching status only while loading; otherwise show the original greeting */
+                    (loading) ? (
+                      <div style={{textAlign:'center',padding:12,maxWidth:320}}>
+                        <div style={{fontSize:16,fontWeight:700,marginBottom:8,color:'#000'}}>Đang tìm kiếm thông tin cho câu hỏi</div>
+                        {lastUserQuestion ? (
+                          <div style={{fontSize:14,color:'#111',fontWeight:600,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}} title={String(lastUserQuestion)}>
+                            "{String(lastUserQuestion)}"
+                          </div>
+                        ) : (
+                          <div style={{fontSize:13,color:'#333',lineHeight:1.3}}>Chưa có câu hỏi gần đây.</div>
+                        )}
+                      </div>
+                    ) : (
+                      <div style={{textAlign:'center',padding:12,maxWidth:280}}>
+                        <div style={{fontSize:18,fontWeight:800,marginBottom:8}}>Xin chào — tôi là Nhẫn Mini</div>
+                        <div style={{fontSize:13,color:'#333',lineHeight:1.3}}>Tôi có thể giúp gì cho bạn ngày hôm nay?</div>
+                      </div>
+                    )
                   )}
 
                   {/* left panel shows reference info or a small status when empty */}
@@ -341,7 +354,7 @@ export default function Chat() {
             </div>
 
             <div className="right-panel">
-                <div style={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:8,marginBottom:8}}>
+                <div style={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:8,marginBottom:16}}>
                 <div style={{fontWeight:700,marginRight:'auto'}}>Cuộc trò chuyện</div>
                 <button className="button" style={{marginLeft:8}} onClick={newChat}>Tạo chat mới</button>
               </div>
@@ -365,9 +378,9 @@ export default function Chat() {
                 />
               </div>
 
-              <div style={{display:'flex',gap:8,marginTop:8, alignItems: 'center'}}>
+                  <div style={{display:'flex',gap:8,marginTop:8, alignItems: 'center'}}>
                 <div style={{flex:1,minWidth:0}}>
-                  <PromptInput value={input} setValue={setInput} onSend={send} loading={loading} maxQuestionLength={maxQuestionLength} placeholder="Hỏi Ringmini" />
+                  <PromptInput value={input} setValue={setInput} onSend={send} loading={loading} maxQuestionLength={maxQuestionLength} placeholder="Hỏi Ringmini" inputRef={promptRef} />
                 </div>
               </div>
             </div>

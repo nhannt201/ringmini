@@ -23,7 +23,7 @@ export default function ChatShell({ messages, containerRef, currentSummIdRef, st
               <div key={m.id || i} style={{display:'flex',flexDirection:'column',alignItems: align, gap:6}}>
                 <div className={"bubble " + (m.role === 'user' ? 'user' : 'assistant')}>
                   <div style={{display:'flex',alignItems:'center',gap:8,fontWeight:700, fontSize:12, marginBottom:6}}>
-                    <div>{m.role === 'user' ? 'Bạn' : 'Trợ lý'}</div>
+                    <div>{m.role === 'user' ? 'Bạn' : 'Nhẫn Mini'}</div>
                     {isAssistant && (
                       (m.meta?.stage === 'summarizing' && m.id && m.id === currentSummIdRef.current) ? (
                         <div style={{fontSize:12, color:'#0b7285', marginLeft:8, marginRight:6}}>({streamElapsedSec ?? 0}s)</div>

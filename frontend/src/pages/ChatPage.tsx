@@ -225,7 +225,7 @@ export default function ChatPage(){
             <div key={m.id || i} style={containerStyle}>
               <div style={bubbleStyle}>
                 <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:6}}>
-                  <div style={{fontWeight:700, fontSize:12, color:'#333'}}>{isUser ? 'Bạn' : 'Trợ lý'}</div>
+                  <div style={{fontWeight:700, fontSize:12, color:'#333'}}>{isUser ? 'Bạn' : 'Nhẫn Mini (Ringmini)'}</div>
                   {/* show expand/collapse for analysis titles */}
                   
                 </div>
