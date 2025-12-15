@@ -312,7 +312,7 @@ export default function Chat() {
                   // Logo should animate (loop/play) while analysis/summarizing or loading,
                   // but stop if we received an explicit "no results" assistant reply
                 }
-                <Logo size={260} loop={loading} autoplay={true} />
+                <Logo size={260} loop={(loading || streamElapsedSec !== null)} autoplay={true} />
                 <div className="left-status" style={{width:'100%',paddingTop:8}}>
                   {/* Reference info header + title chips (only show when we have visible titles) */}
                   {visibleTitles && visibleTitles.length > 0 ? (

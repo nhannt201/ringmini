@@ -13,7 +13,7 @@ export default function Logo({ size = 40, autoplay = true, loop = true }: LogoPr
 
   return (
     <div className="rm-logo" style={{width:size, height:size}}>
-      <DotLottieReact src={animUrl} autoplay={autoplay} loop={loop} style={{width:'100%',height:'100%'}} />
+      <DotLottieReact key={`${String(autoplay)}-${String(loop)}`} src={animUrl} autoplay={autoplay} loop={loop} style={{width:'100%',height:'100%'}} />
     </div>
   )
 }
