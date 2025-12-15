@@ -319,8 +319,16 @@ export default function Chat() {
                     <>
                       <div style={{fontSize:13,fontWeight:700,marginBottom:6}}>Nguồn tôi cần tham khảo</div>
                       <div className="left-chips" style={{display:'flex',flexDirection:'column',gap:8,overflow:'visible',padding:'8px 0',width:'100%'}}>
-                        {shownTitles.map((t:string, idx:number) => (  
-                          <Chip key={idx} className="show left-chip">{t}</Chip>
+                        {shownTitles.map((t:string, idx:number) => (
+                          <Chip
+                            key={idx}
+                            className="show left-chip"
+                            onClick={() => {
+                              if (loading) return
+                              try { setInput(String(t)) } catch {}
+                              try { promptRef.current?.focus() } catch {}
+                            }}
+                          >{t}</Chip>
                         ))}
                         {remainingTitlesCount > 0 && (
                           <div style={{marginTop:6,fontSize:13,color:'var(--color-muted-700)'}}>và {remainingTitlesCount} kết quả khác</div>
