@@ -2,6 +2,7 @@ import { Router } from 'express';
 import pool from '@/db';
 import crypto from 'crypto';
 import { embedText } from '@/services/ollama';
+import { createEphemeralToken, validateEphemeralTokenAndConsume } from '@/services/ephemeral_token';
 import { searchVectors, getCollectionInfo, chooseVectorName } from '@/services/qdrant';
 import { generateText } from '@/services/ollama_gen';
 import axios from 'axios';
@@ -9,12 +10,33 @@ import { OLLAMA_HOST } from '@/config';
 
 const router = Router();
 
+// GET /api/public/chat/token - return a short-lived single-use token for client use
+router.get('/token', async (req, res) => {
+  try {
+    // accept optional client session header to bind token to a session
+    const headerSession = String(req.headers['x-rnm-session'] || '') || undefined;
+    // fingerprint: combine IP and user-agent as simple heuristic
+    const fingerprint = `${req.ip || ''}|${String(req.headers['user-agent'] || '')}`;
+    // if no session provided, create a lightweight session id and return it
+    const session = headerSession || crypto.randomBytes(12).toString('hex');
+    const token = createEphemeralToken(session, 15_000, 5, 60_000, fingerprint);
+    res.json({ token, session });
+  } catch (e:any) {
+    res.status(500).json({ error: 'token creation failed' });
+  }
+});
+
 // POST /api/public/chat
 // Public-safe chat: hides content, score and ids from search hits; only returns titles and assistant text.
 router.post('/', async (req, res) => {
   const { query, collectionId, collectionType, categoryId } = req.body || {};
   let { topK, scoreThreshold, temperature } = req.body || {};
   if (!query || !String(query || '').trim()) return res.status(400).json({ error: 'query required' });
+  // require a valid ephemeral token header for public API calls (anti-replay)
+  const headerToken = String(req.headers['x-rnm-token'] || '');
+  const headerSession = String(req.headers['x-rnm-session'] || '') || undefined;
+  const fingerprint = `${req.ip || ''}|${String(req.headers['user-agent'] || '')}`;
+  if (!validateEphemeralTokenAndConsume(headerToken, headerSession, fingerprint)) return res.status(403).json({ error: 'invalid or missing token' });
   try {
     const [sets] = await pool.query('SELECT * FROM chat_settings ORDER BY id DESC LIMIT 1');
     // @ts-ignore

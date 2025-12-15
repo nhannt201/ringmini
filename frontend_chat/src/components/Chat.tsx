@@ -19,6 +19,7 @@ export default function Chat() {
   
   const [streamElapsedSec, setStreamElapsedSec] = useState<number | null>(null)
   const containerRef = useRef<HTMLDivElement | null>(null)
+  const controllerRef = useRef<AbortController | null>(null)
   const streamTimerRef = useRef<number | null>(null)
   const currentSummStartRef = useRef<number | null>(null)
   const currentSummIdRef = useRef<string | null>(null)
@@ -48,7 +49,7 @@ export default function Chat() {
   const displayedMessages = showFullHistory ? messages : collapsedMessages
 
   const leftAnalysis = messages.slice().reverse().find(m => m.meta?.stage === 'analysis')
-  const leftSummarizing = messages.slice().reverse().find(m => m.meta?.stage === 'summarizing')
+  // const leftSummarizing = messages.slice().reverse().find(m => m.meta?.stage === 'summarizing')
   const MAX_CHIPS_SHOWN = 5
   const shownTitles = visibleTitles.slice(0, MAX_CHIPS_SHOWN)
   const remainingTitlesCount = Math.max(0, visibleTitles.length - shownTitles.length)
@@ -141,6 +142,7 @@ export default function Chat() {
     setLoading(true)
 
     const controller = new AbortController()
+    controllerRef.current = controller
     const TIMEOUT_MS = 300000
     const to = setTimeout(() => {
       try { controller.abort() } catch {}
@@ -274,6 +276,8 @@ export default function Chat() {
       setMessages(m => [...m, { role: 'assistant', text: 'Lỗi khi gọi API: ' + (e?.message || String(e)) }])
     } finally {
       clearTimeout(to)
+      // clear controller ref when request finished
+      try { controllerRef.current = null } catch {}
       if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current); streamTimerRef.current = null }
       setStreamElapsedSec(null)
       setLoading(false)
@@ -298,9 +302,20 @@ export default function Chat() {
     if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current); streamTimerRef.current = null }
     currentSummIdRef.current = null
     currentSummStartRef.current = null
+    // abort any in-flight streaming request
+    try { controllerRef.current?.abort(); controllerRef.current = null } catch {}
     // ensure history view visible
     setShowFullHistory(true)
   }
+
+  // abort any active stream on page unload (F5 / navigation)
+  useEffect(() => {
+    const h = () => {
+      try { controllerRef.current?.abort(); } catch {}
+    }
+    window.addEventListener('beforeunload', h)
+    return () => { window.removeEventListener('beforeunload', h); try { controllerRef.current?.abort() } catch {} }
+  }, [])
 
   return (
     <div className={`chat-root ${messages.length ? 'with-messages' : 'empty'}`}>
@@ -366,8 +381,8 @@ export default function Chat() {
 
             <div className="right-panel">
                 <div style={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:8,marginBottom:16}}>
-                <div style={{fontWeight:700,marginRight:'auto'}}>Cuộc trò chuyện</div>
-                <button className="button" style={{marginLeft:8}} onClick={newChat}>Tạo chat mới</button>
+                <div style={{fontWeight:700,marginRight:'auto'}}>Trò chuyện với Nhẫn Nhỏ</div>
+                <button className="button" style={{marginLeft:8}} onClick={newChat}>Tạo trò truyện mới</button>
               </div>
 
               <div className={`chat-shell-holder`}>
