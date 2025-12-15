@@ -20,6 +20,7 @@ export default function Chat() {
   const [streamElapsedSec, setStreamElapsedSec] = useState<number | null>(null)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const controllerRef = useRef<AbortController | null>(null)
+  const abortByUserRef = useRef(false)
   const streamTimerRef = useRef<number | null>(null)
   const currentSummStartRef = useRef<number | null>(null)
   const currentSummIdRef = useRef<string | null>(null)
@@ -266,18 +267,20 @@ export default function Chat() {
               setStreamElapsedSec(null)
             }
           } catch (err: any) {
-            setMessages(m => [...m, { role: 'assistant', text: 'Lỗi khi xử lý stream: ' + err.message }])
+            if (!abortByUserRef.current) setMessages(m => [...m, { role: 'assistant', text: 'Lỗi khi xử lý stream: ' + (err?.message || String(err)) }])
           }
         }
       }
     } catch (e: any) {
       if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current); streamTimerRef.current = null }
       setStreamElapsedSec(null)
-      setMessages(m => [...m, { role: 'assistant', text: 'Lỗi khi gọi API: ' + (e?.message || String(e)) }])
+      if (!abortByUserRef.current) setMessages(m => [...m, { role: 'assistant', text: 'Lỗi khi gọi API: ' + (e?.message || String(e)) }])
     } finally {
       clearTimeout(to)
       // clear controller ref when request finished
       try { controllerRef.current = null } catch {}
+      // reset abort flag after work completes
+      abortByUserRef.current = false
       if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current); streamTimerRef.current = null }
       setStreamElapsedSec(null)
       setLoading(false)
@@ -303,7 +306,13 @@ export default function Chat() {
     currentSummIdRef.current = null
     currentSummStartRef.current = null
     // abort any in-flight streaming request
+    try {
+      // mark this abort as user-initiated so we don't add a cancelled bubble
+      abortByUserRef.current = true
+    } catch {}
     try { controllerRef.current?.abort(); controllerRef.current = null } catch {}
+    // optionally notify backend to cancel (best-effort, ignore errors)
+    try { fetch('/api/public/chat/cancel', { method: 'POST' }).catch(()=>{}) } catch {}
     // ensure history view visible
     setShowFullHistory(true)
   }

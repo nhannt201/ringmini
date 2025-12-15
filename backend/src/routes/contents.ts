@@ -194,7 +194,7 @@ router.delete('/:id', async (req, res) => {
       try {
         await deletePoint(qName, Number(id));
       } catch (err) {
-        console.warn('qdrant delete by id failed for collection', qName, err?.message || err);
+        try { console.warn('qdrant delete by id failed for collection', qName, String(err)); } catch (e) {}
       }
 
       // Additionally: scan points in the collection(s) and delete any point whose payload.content_id matches the content id
@@ -217,12 +217,17 @@ router.delete('/:id', async (req, res) => {
           } catch (payloadErr) {
             // fallback: scroll points and delete matching payloads
             try {
-              const pts = await scrollPoints(col, 500, false)
+              const pts = await scrollPoints(col, 500, false);
               for (const p of pts) {
-                const payload = p.payload || p.result?.payload || {}
-                const cid = payload?.content_id ?? payload?.contentId ?? payload?.content_id
+                const payload = p.payload || p.result?.payload || {};
+                const cid = payload?.content_id ?? payload?.contentId ?? payload?.contentID ?? payload?.contentid;
                 if (String(cid) === String(id)) {
-                  try { await deletePoint(col, p.id ?? p.point_id ?? p.id) } catch (delErr) { console.warn('deletePoint failed for payload match', col, p.id, delErr) }
+                  const pid = p.id ?? p.point_id ?? p.point?.id ?? p.point?.point_id ?? null;
+                  if (!pid) {
+                    try { console.warn('Unable to determine point id for deletion', { collection: col, payload }) } catch (e) {}
+                    continue;
+                  }
+                  try { await deletePoint(col, pid) } catch (delErr) { console.warn('deletePoint failed for payload match', col, pid, delErr) }
                 }
               }
             } catch (scanErr) {
