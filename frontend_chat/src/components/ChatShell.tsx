@@ -1,9 +1,17 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { isLikelyMarkdown, renderMarkdown } from '../utils/markdown'
 import { linkifyRender } from '../utils/linkify'
 
-export default function ChatShell({ messages, containerRef, currentSummIdRef, streamElapsedSec, titleCacheRef, setMessages }:
-  { messages:any[], containerRef:any, currentSummIdRef:any, streamElapsedSec:number|null, titleCacheRef:any, setMessages:any }){
+export default function ChatShell({ messages, containerRef, currentSummIdRef, streamElapsedSec, titleCacheRef, setMessages, onShowAnalysis }:
+  { messages:any[], containerRef:any, currentSummIdRef:any, streamElapsedSec:number|null, titleCacheRef:any, setMessages:any, onShowAnalysis?: (titles:string[])=>void }){
+
+  const [isMobile, setIsMobile] = useState<boolean>(false)
+  useEffect(() => {
+    const update = () => setIsMobile(typeof window !== 'undefined' ? window.innerWidth <= 768 : false)
+    update()
+    window.addEventListener('resize', update)
+    return () => window.removeEventListener('resize', update)
+  }, [])
 
   return (
     <div className={'chat-shell full'}>
@@ -36,11 +44,20 @@ export default function ChatShell({ messages, containerRef, currentSummIdRef, st
 
                       // if summarizing, show inline summarizing block (streaming text + warning)
                       if (isSummarizing) {
+                        const content = (finalText || '').trim()
                         return (
-                          <div style={{marginTop:8}}>
-                            <div className="summarizing-inline" style={{border:'none', background:'transparent', boxShadow:'none', padding:0}}>
-                              <div className="summarizing-inline-body"><div className="summarizing-text">{finalText || 'Đang tóm tắt...'}</div></div>
-                            </div>
+                          <div>
+                            {content ? (
+                              // render partial/streaming content as markdown if it looks like markdown,
+                              // otherwise use linkifyRender to keep links clickable while streaming
+                              isLikelyMarkdown(content) ? (
+                                <div dangerouslySetInnerHTML={{ __html: renderMarkdown(content) }} />
+                              ) : (
+                                  linkifyRender(content, m, titleCacheRef, setMessages)
+                                )
+                            ) : (
+                              <div style={{color:'var(--color-fg)', fontWeight:400}}>Đang tóm tắt...</div>
+                            )}
                             {m.id && m.id === currentSummIdRef.current && streamElapsedSec != null && streamElapsedSec > 60 && (
                               <div style={{marginTop:8,color:'#f97316',fontSize:13}}>Máy chủ đang bận hoặc quá tải, tốc độ có thể chậm — vui lòng dừng và thử lại nếu chờ quá lâu.</div>
                             )}
@@ -58,17 +75,35 @@ export default function ChatShell({ messages, containerRef, currentSummIdRef, st
                       const total = all.length
                       const maxShow = 5
                       const shown = all.slice(0, maxShow)
+                      // on mobile show inline titles; on desktop show a button to reveal left-panel details
+                      if (isMobile) {
+                        return (
+                          <div style={{marginTop:8,fontSize:13,color:'#333'}}>
+                            <div style={{fontSize:12,color:'#555',marginBottom:6}}>Tìm kiếm — nguồn ({total} kết quả):</div>
+                            {shown.map((t:any, idx:number) => (
+                              <div key={idx} style={{marginBottom:6}}>
+                                <div style={{fontWeight:700,fontSize:13}}>{idx+1}. {typeof t === 'string' ? t : (t.title || t)}</div>
+                              </div>
+                            ))}
+                            {total > maxShow && (
+                              <div style={{marginTop:6,fontSize:13,color:'#555'}}>và {total - maxShow} kết quả khác</div>
+                            )}
+                          </div>
+                        )
+                      }
+
+                      // desktop: show a small muted clickable text to open left panel
                       return (
-                        <div style={{marginTop:8,fontSize:13,color:'#333'}}>
-                          <div style={{fontSize:12,color:'#555',marginBottom:6}}>Tìm kiếm — nguồn ({total} kết quả):</div>
-                          {shown.map((t:any, idx:number) => (
-                            <div key={idx} style={{marginBottom:6}}>
-                              <div style={{fontWeight:700,fontSize:13}}>{idx+1}. {typeof t === 'string' ? t : (t.title || t)}</div>
-                            </div>
-                          ))}
-                          {total > maxShow && (
-                            <div style={{marginTop:6,fontSize:13,color:'#555'}}>và {total - maxShow} kết quả khác</div>
-                          )}
+                        <div style={{marginTop:6}}>
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => onShowAnalysis && onShowAnalysis(all)}
+                            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onShowAnalysis && onShowAnalysis(all) }}
+                            style={{fontSize:13, color:'#6b7280', cursor:'pointer', opacity:0.9, padding:'4px 0'}}
+                          >
+                            Xem nguồn ({total})
+                          </div>
                         </div>
                       )
                     })()}

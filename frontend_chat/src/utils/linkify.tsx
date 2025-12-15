@@ -2,7 +2,10 @@ import React from 'react'
 
 export function linkifyRender(finalText: string, msg: any, _titleCacheRef?: any, _setMessages?: any) {
   if (!finalText) return finalText
-  const urlRegex = /((https?:\/\/)?[\w.-]+\.[a-z]{2,6}(?:\/[\w\-./?%&=+#]*)?)/ig
+  // only match domains with these allowed TLDs to avoid accidental matches
+  const allowedTlds = ['com','org','net','io','ai','gov','edu','vn','xyz','dev','info']
+  const tldPattern = allowedTlds.join('|')
+  const urlRegex = new RegExp('((https?:\\/\\/)?[\\w.-]+\\.(?:' + tldPattern + ')(?:\\/[\\w\\-./?%&=+#]*)?)', 'ig')
   const parts: any[] = []
   let lastIndex = 0
   let match: RegExpExecArray | null

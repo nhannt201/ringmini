@@ -51,11 +51,14 @@ export default function Chat() {
   const MAX_CHIPS_SHOWN = 5
   const shownTitles = visibleTitles.slice(0, MAX_CHIPS_SHOWN)
   const remainingTitlesCount = Math.max(0, visibleTitles.length - shownTitles.length)
+  const lastUserQuestion = userMessages.length ? userMessages[userMessages.length - 1].text : ''
   const leftStatus = (() => {
-    if (leftAnalysis && !leftSummarizing) return 'Đang tìm kiếm thông tin cho câu hỏi...'
+    if (leftAnalysis && !leftSummarizing) {
+      return lastUserQuestion ? `Đang tìm kiếm thông tin cho câu hỏi "${String(lastUserQuestion)}"` : 'Đang tìm kiếm thông tin cho câu hỏi...'
+    }
     if (leftSummarizing) return 'Đang tóm tắt...'
-    if (loading) return 'Trợ lý đang trả lời…'
-    return (messages.filter(m=>m.role==='assistant').slice(-1)[0]?.text) ? 'Trợ lý đã trả lời' : 'Chưa có phản hồi'
+    if (loading) return 'Đang xử lý...'
+    return 'Chưa có phản hồi'
   })()
 
   useEffect(() => {
@@ -193,7 +196,7 @@ export default function Chat() {
                   if (exists) return prev
                   const next = prev.map(pm => pm.id === analysisId ? ({ ...pm, meta: { ...pm.meta, summarizingId: summId } }) : pm)
                   // initialize summarizing bubble with placeholder text to avoid empty UI while streaming starts
-                  return [...next, { id: summId, role: 'assistant', text: 'Đang tóm tắt...', meta: { stage: 'summarizing' } }]
+                  return [...next, { id: summId, role: 'assistant', text: '', meta: { stage: 'summarizing' } }]
                 })
                 // start elapsed counter for summarizing bubble
                 currentSummIdRef.current = summId
@@ -311,14 +314,13 @@ export default function Chat() {
                   // Logo should animate (loop/play) while analysis/summarizing or loading
                 }
                 <Logo size={260} loop={(!!leftAnalysis || !!leftSummarizing || loading)} autoplay={(!!leftAnalysis || !!leftSummarizing || loading)} />
-                <div className="left-name" style={{fontWeight:700,fontSize:18}}>Nhẫn Mini</div>
-                <div className="left-status">
+                <div className="left-status" style={{width:'100%',paddingTop:8}}>
                   {/* Reference info header + title chips (only show when we have visible titles) */}
-                  {visibleTitles && visibleTitles.length > 0 && (
+                  {visibleTitles && visibleTitles.length > 0 ? (
                     <>
-                      <div style={{fontSize:13,fontWeight:700,marginBottom:6}}>Thông tin tham chiếu</div>
+                      <div style={{fontSize:13,fontWeight:700,marginBottom:6}}>Nguồn tôi cần tham khảo</div>
                       <div className="left-chips" style={{display:'flex',flexDirection:'column',gap:8,overflow:'visible',padding:'8px 0',width:'100%'}}>
-                        {shownTitles.map((t:string, idx:number) => (
+                        {shownTitles.map((t:string, idx:number) => (  
                           <Chip key={idx} className="show left-chip">{t}</Chip>
                         ))}
                         {remainingTitlesCount > 0 && (
@@ -326,9 +328,14 @@ export default function Chat() {
                         )}
                       </div>
                     </>
+                  ) : (
+                    <div style={{textAlign:'center',padding:12,maxWidth:280}}>
+                      <div style={{fontSize:18,fontWeight:800,marginBottom:8}}>Xin chào — tôi là Nhẫn Mini</div>
+                      <div style={{fontSize:13,color:'#333',lineHeight:1.3}}>Nhập câu hỏi của bạn bên phải để bắt đầu hoặc chọn một ví dụ trong giao diện.</div>
+                    </div>
                   )}
 
-                  {/* left panel shows only reference info (chips); summarizing and timers are shown in history chat */}
+                  {/* left panel shows reference info or a small status when empty */}
                 </div>
               </div>
             </div>
@@ -340,7 +347,22 @@ export default function Chat() {
               </div>
 
               <div className={`chat-shell-holder`}>
-                <ChatShell messages={displayedMessages} containerRef={containerRef} currentSummIdRef={currentSummIdRef} streamElapsedSec={streamElapsedSec} titleCacheRef={titleCacheRef} setMessages={setMessages} />
+                <ChatShell
+                  messages={displayedMessages}
+                  containerRef={containerRef}
+                  currentSummIdRef={currentSummIdRef}
+                  streamElapsedSec={streamElapsedSec}
+                  titleCacheRef={titleCacheRef}
+                  setMessages={setMessages}
+                  onShowAnalysis={(titles: any[]) => {
+                    // normalize titles to strings to avoid rendering objects as React children
+                    try { setVisibleTitles([]) } catch {}
+                    const normalized = Array.isArray(titles) ? titles.map(t => (typeof t === 'string' ? t : (t && (t.title ?? String(t))))) : []
+                    setVisibleTitles(normalized as string[])
+                    // ensure full history view so left panel remains visible contextually
+                    setShowFullHistory(true)
+                  }}
+                />
               </div>
 
               <div style={{display:'flex',gap:8,marginTop:8, alignItems: 'center'}}>

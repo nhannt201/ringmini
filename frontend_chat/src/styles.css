@@ -1,4 +1,4 @@
-. * {
+. *, *::before, *::after {
     box-sizing: border-box;
 }
 
@@ -17,7 +17,8 @@
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    padding: 40px 20px;
+    /* reduce side gutters so page feels tighter */
+    padding: 24px 16px;
     flex: 1;
     max-width: 1400px;
     margin: 0 auto
@@ -36,6 +37,15 @@
     min-width: 0;
     box-sizing: border-box
 }
+
+.chat-shell, .chat-area, .chat-shell .bubble, .container {
+    /* prevent overflow for chat containers and bubbles; do NOT include .right-panel here
+       to preserve its desktop min-width constraint */
+    min-width: 0;
+    box-sizing: border-box;
+}
+.chat-shell .bubble { word-break: break-word; overflow-wrap: anywhere; white-space: pre-wrap; }
+.chat-area img { max-width: 100%; height: auto; }
 
 /* when chat has messages make the shell occupy full viewport height so page scrollbar is used */
 .chat-shell.full {
@@ -96,65 +106,56 @@
     color: var(--color-fg)
 }
 
-.controls {
-    display: flex;
-    gap: 8px;
-    align-items: center
-}
-
 .two-col {
     display: flex;
     gap: 20px;
     align-items: stretch;
-    height: 100%
+    height: 100%;
 }
 
+/* Desktop: split columns evenly (50/50) */
 .left-panel {
-    flex: 0 0 320px;
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    overflow: visible
-}
-
-.right-panel {
-    flex: 1 1 auto;
-    display: flex;
-    flex-direction: column;
-    height: calc(100vh - 160px - var(--safe-area-bottom));
-    min-height: calc(100vh - 160px - var(--safe-area-bottom));
-    padding: 20px;
-    box-sizing: border-box;
-    padding-bottom: calc(20px + var(--safe-area-bottom));
-}
-
-.left-panel {
-    /* fixed width column on desktop */
-    flex: 0 0 320px;
-    width: 320px;
-    min-width: 320px;
-    max-width: 320px;
+    /* left panel fixed column on desktop, but flexible on smaller screens */
+    flex: 0 0 360px;
+    width: 360px;
+    min-width: 0;
     display: flex;
     align-items: flex-start;
     justify-content: center;
     overflow: visible;
     box-sizing: border-box;
     padding: 20px 12px;
-    /* occupy the same vertical space as the chat area */
-    min-height: calc(100vh - 160px - var(--safe-area-bottom));
+    /* avoid using viewport height here to prevent layout overflow; allow parent flex to size */
+    min-height: 0;
 }
+
 .right-panel {
-    /* main content column: reserve space next to fixed left column */
-    flex: 1 1 auto;
-    min-width: 420px;
-    width: calc(100% - 320px);
+    /* right panel uses a fixed desktop width to avoid shifting when inner content changes */
+    flex: 0 0 720px;
+    width: 720px;
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    min-height: calc(100vh - 160px - var(--safe-area-bottom));
+    /* avoid forcing viewport-based min-height which can push footer out of view */
+    min-height: 0;
     padding: 20px;
     box-sizing: border-box;
     padding-bottom: calc(20px + var(--safe-area-bottom));
 }
+
+/* ensure chat shell inside the right panel doesn't grow beyond the panel */
+.right-panel .chat-shell { max-width: 100%; }
+
+/* Ensure right-panel children stretch to panel width and are responsive */
+.right-panel, .right-panel .chat-shell-holder, .right-panel .chat-shell, .right-panel .chat-area, .right-panel .prompt-input {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+/* ensure the input sits flush and expands to fill available space */
+.right-panel .prompt-input { display: flex; align-items: center; }
+
 .chip {
     white-space: nowrap;
     padding: 6px 10px;
@@ -341,8 +342,18 @@
 }
 
 .chat-shell-holder {
-    max-height: calc(100vh - 220px - var(--safe-area-bottom));
+    /* limit to parent's height rather than viewport to avoid double-counting paddings */
+    max-height: 100%;
     opacity: 1
+}
+
+/* Ensure chat column and inner shell have a sensible minimum width on desktop so empty assistant area isn't tiny */
+/* Apply desktop-only min-width to avoid forcing horizontal scroll on small screens */
+@media (min-width: 769px) {
+    .chat-shell-holder, .chat-shell.full, .chat-area {
+        min-width: 420px;
+        box-sizing: border-box;
+    }
 }
 
 /* ensure the inner chat area scrolls instead of pushing layout */
@@ -448,7 +459,8 @@ body,
 }
 
 body {
-    overflow: hidden
+    /* allow page scrolling so footer remains reachable when content is taller than viewport */
+    overflow: auto;
 }
 
 /* Responsive: on small screens hide left column and use full width */
@@ -486,10 +498,19 @@ body {
 
     .right-panel {
         flex: 1;
+        /* allow container to shrink on mobile but occupy full width */
         min-width: 0;
+        width: 100%;
         height: auto;
         padding: 12px;
-        padding-bottom: calc(12px + var(--safe-area-bottom))
+        padding-bottom: calc(12px + var(--safe-area-bottom));
+        box-sizing: border-box;
+    }
+
+    /* ensure chat holder and inner area can shrink on mobile to avoid horizontal overflow */
+    .chat-shell-holder, .chat-area {
+        min-width: 0;
+        width: 100%;
     }
 
     /* ensure no horizontal page overflow on tiny devices */
