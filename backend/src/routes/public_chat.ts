@@ -202,10 +202,20 @@ router.post('/', async (req, res) => {
     prompt = guard + '\n\n' + prompt;
 
     if (req.body && req.body.stream) {
+      // support long-lived streaming: disable proxy buffering and remove socket timeout
+      try { res.setHeader('X-Accel-Buffering', 'no'); } catch (e) {}
+      try { req.socket?.setTimeout(0); } catch (e) {}
+      try { (res as any).socket?.setTimeout(0); } catch (e) {}
       res.setHeader('Content-Type', 'text/event-stream');
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('Connection', 'keep-alive');
       res.flushHeaders?.();
+
+      // if client disconnects, ensure we destroy any upstream stream to free resources
+      let upstreamStream: any = null;
+      req.on('close', () => {
+        try { upstreamStream?.destroy?.(); } catch (e) {}
+      });
 
       if (!snippets.length) {
         const result = { response: noResultsMsg, used: { snippetsCount: 0, topK: topK, charUsed: 0 } };
@@ -233,7 +243,13 @@ router.post('/', async (req, res) => {
         const genUrlCandidates = [`${OLLAMA_HOST}/api/generate`, `${OLLAMA_HOST}/generate`];
         let genRes: any = null;
         for (const url of genUrlCandidates) {
-          try { genRes = await axios.post(url, { prompt, model: chosenModel, temperature, stream: true }, { responseType: 'stream', timeout: 0 }); if (genRes && genRes.data) break } catch (err) { genRes = null }
+          try {
+            genRes = await axios.post(url, { prompt, model: chosenModel, temperature, stream: true }, { responseType: 'stream', timeout: 0 });
+            if (genRes && genRes.data) {
+              upstreamStream = genRes.data;
+              break
+            }
+          } catch (err) { genRes = null }
         }
         if (!genRes || !genRes.data) {
           finalAnswer = await generateText(prompt, chosenModel, Number(temperature) || 0, false);
