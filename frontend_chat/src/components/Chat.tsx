@@ -223,14 +223,17 @@ export default function Chat() {
                     appended += line
                   }
                 }
-                if (appended) setMessages(prev => prev.map(pm => {
-                  if (pm.meta?.stage === 'summarizing') {
-                    const current = pm.text ?? ''
-                    const newText = current.length === 0 ? appended : (current + appended)
-                    return { ...pm, text: newText }
-                  }
-                  return pm
-                }))
+                if (appended) {
+                  const targetId = currentSummIdRef.current
+                  setMessages(prev => prev.map(pm => {
+                    if (targetId ? pm.id === targetId : pm.meta?.stage === 'summarizing') {
+                      const current = pm.text ?? ''
+                      const newText = current.length === 0 ? appended : (current + appended)
+                      return { ...pm, text: newText }
+                    }
+                    return pm
+                  }))
+                }
               }
             } else if (ev === 'done') {
               const res = parsed
@@ -245,7 +248,7 @@ export default function Chat() {
               setMessages(prev => {
                 let found = false
                 const next = prev.map(pm => {
-                  if (pm.meta?.stage === 'summarizing') {
+                  if (summId ? pm.id === summId : pm.meta?.stage === 'summarizing') {
                     found = true
                     const accumulated = (pm.text || '').trim()
                     const finalText = (res?.response && String(res.response).trim()) ? String(res.response) : (accumulated || 'Không có phản hồi')
@@ -254,7 +257,7 @@ export default function Chat() {
                   }
                   return pm
                 })
-                if (!found) return [...next, { id: String(Date.now() + 2), role: 'assistant', text: res?.response || 'Không có phản hồi', meta: { ...(res?.used || {}), elapsedSec: elapsed } }]
+                if (!found) return [...next, { id: summId || String(Date.now() + 2), role: 'assistant', text: res?.response || 'Không có phản hồi', meta: { ...(res?.used || {}), elapsedSec: elapsed } }]
                 return next
               })
               // stop showing live streamElapsedSec after we've persisted it
