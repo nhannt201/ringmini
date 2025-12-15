@@ -65,8 +65,19 @@ router.post('/', async (req, res) => {
     }
     if (!qName && !(publicPrimary && String(publicPrimary).toLowerCase() === 'all')) return res.status(500).json({ error: 'no collection configured' });
 
-    // embed (use possibly truncated `userQuery`)
-    const vector = await embedText(userQuery);
+    // sanitize user query for prompt/embedding to reduce prompt-injection risk
+    function sanitizeForPrompt(s: any){
+      try{
+        return String(s || '')
+          .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+          .replace(/<[^>]*>/g, '')
+          .replace(/[\u0000-\u001F\u007F]+/g, '')
+          .trim();
+      }catch{ return String(s || '') }
+    }
+    const safeUserQuery = sanitizeForPrompt(userQuery);
+    // embed sanitized query
+    const vector = await embedText(safeUserQuery);
     // perform search — either single collection or across all collections when publicPrimary === 'all'
     const normalized: any[] = [];
     const publicAll = publicPrimary && String(publicPrimary).toLowerCase() === 'all';
@@ -176,7 +187,7 @@ router.post('/', async (req, res) => {
     let template = String(setting.template || 'Bạn là một trợ lý...\n\nCâu hỏi: [USER_QUESTIONS]\nKết quả tìm kiếm:\n[QDRANT_RESULTS]');
     const normalizedTemplate = template.replace(/\[USER_QUESTIONS\]/g, '[USER_QUESTIONS]').replace(/\[QDRANT_RESULTS\]/g, '[QDRANT_RESULTS]');
     template = normalizedTemplate;
-    let prompt = String(template).replace(/\[USER_QUESTIONS\]/g, userQuery).replace(/\[QDRANT_RESULTS\]/g, searchCombined);
+    let prompt = String(template).replace(/\[USER_QUESTIONS\]/g, safeUserQuery).replace(/\[QDRANT_RESULTS\]/g, searchCombined);
     // choose model based on number of results and configured threshold
     let chosenModel = modelPrimary;
     let usedSecondary = false;
