@@ -23,8 +23,8 @@ export default function CreateContentPage(){
   })
 
   const [form, setForm] = useState({ title: '', content: '', category_id: '', keywords: '' })
+  const CONTENT_MAX = 5000
   const catSelectedId = useCategoryStore((s:any) => s.selectedId)
-  const setCatSelectedByIdFromList = useCategoryStore((s:any) => s.setSelectedByIdFromList)
 
 
   // load draft
@@ -88,7 +88,11 @@ export default function CreateContentPage(){
           </select>
         </div>
         <div style={{marginBottom:6}}>
-          <textarea className="nice-textarea" placeholder="Nội dung" value={form.content} onChange={e=>setForm({...form, content: e.target.value})} style={{width:'100%',height:200}} />
+          <textarea className="nice-textarea" placeholder="Nội dung" value={form.content} maxLength={CONTENT_MAX} onChange={e=>setForm({...form, content: e.target.value})} style={{width:'100%',height:200}} />
+          <div style={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:8,marginTop:6}}>
+            <button onClick={()=>setForm(f=>({ ...f, content: (f.content || '').replace(/\r?\n+/g,' ').replace(/ {2,}/g,' ').trim() }))}>Dồn thành 1 hàng</button>
+            <div className="textarea-counter">Ký tự: {form.content.length}/{CONTENT_MAX}</div>
+          </div>
         </div>
         <div style={{marginTop:12}}>
           <div style={{marginBottom:8}}>

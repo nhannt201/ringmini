@@ -141,7 +141,10 @@ export default function ContentsPage(){
           </div>
           <div style={{marginBottom:6}}>
             <textarea className="nice-textarea" placeholder="Nội dung" value={editForm.content} maxLength={CONTENT_MAX} onChange={e=>setEditForm({...editForm, content: e.target.value})} style={{width:'100%',height:120}} />
-            <div className="textarea-counter">Ký tự: {editForm.content.length}/{CONTENT_MAX}</div>
+            <div style={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:8,marginTop:6}}>
+              <button onClick={()=>setEditForm(f=>({ ...f, content: (f.content || '').replace(/\r?\n+/g,' ').replace(/ {2,}/g,' ').trim() }))}>Dồn thành 1 hàng</button>
+              <div className="textarea-counter">Ký tự: {editForm.content.length}/{CONTENT_MAX}</div>
+            </div>
           </div>
         </Modal>
       )}
