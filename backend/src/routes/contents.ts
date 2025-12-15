@@ -49,7 +49,7 @@ router.post('/', async (req, res) => {
   }
   if (!collection_id || !category_id || !title || !content || !keywords) return res.status(400).json({ error: 'collection_id, category_id, title, content and keywords required' });
   if (String(title).length > 180) return res.status(400).json({ error: 'title too long' });
-  if (content && String(content).length > 2000) return res.status(400).json({ error: 'content too long' });
+  if (content && String(content).length > 5000) return res.status(400).json({ error: 'content too long' });
 
   // validate category belongs to collection
   const [catRows] = await pool.query('SELECT id, collection_id FROM categories WHERE id = ?', [category_id]);
