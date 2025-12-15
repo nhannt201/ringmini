@@ -6,7 +6,7 @@ export default function EmptyPrompt({ input, setInput, onSend, loading, maxQuest
   { input: string, setInput: (s:string)=>void, onSend: ()=>void, loading: boolean, maxQuestionLength: number }){
 
   const examples = [
-    'Tại sao có tên Nhẫn Mini?',
+    'Tại sao bạn có tên Nhẫn Mini?',
     'Bạn có thể làm những gì?',
     'Ai là người sáng lập của bạn?',
   ]
