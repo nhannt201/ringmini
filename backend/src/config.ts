@@ -11,3 +11,4 @@ export const DB_NAME = process.env.DB_NAME || 'ringmini';
 export const QDRANT_HOST = process.env.QDRANT_HOST || 'http://pi4:6333';
 export const OLLAMA_HOST = process.env.OLLAMA_HOST || 'http://pi4:11434';
 export const CORS_ORIGIN = process.env.CORS_ORIGIN || 'http://localhost:3000';
+export const REDIS_HOST = process.env.REDIS_HOST || '';

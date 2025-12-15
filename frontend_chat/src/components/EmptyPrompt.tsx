@@ -18,7 +18,7 @@ export default function EmptyPrompt({ input, setInput, onSend, loading, maxQuest
           <div style={{width:220,height:220,display:'flex',alignItems:'center',justifyContent:'center'}}>
             <Logo size={220} />
           </div>
-          <div style={{fontSize:28,fontWeight:800}}>Xin chào — tôi là Nhẫn Mini</div>
+          <div style={{fontSize:28,fontWeight:800}}>Xin chào — tôi là Nhẫn Nhỏ</div>
           <div style={{fontSize:16,color:'#666',maxWidth:720}}>Nhập câu hỏi của bạn bên dưới hoặc chọn một ví dụ để bắt đầu nhanh.</div>
         </div>
 
@@ -31,7 +31,7 @@ export default function EmptyPrompt({ input, setInput, onSend, loading, maxQuest
 
           <div style={{width:'100%',display:'flex',gap:8,justifyContent:'center',marginTop:6}}>
             <div style={{flex:1,minWidth:0}}>
-              <PromptInput value={input} setValue={setInput} onSend={onSend} loading={loading} maxQuestionLength={maxQuestionLength} placeholder="Hỏi Nhẫn Mini" />
+              <PromptInput value={input} setValue={setInput} onSend={onSend} loading={loading} maxQuestionLength={maxQuestionLength} placeholder="Hỏi Nhẫn Nhỏ" />
             </div>
           </div>
         </div>
