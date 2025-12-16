@@ -7,6 +7,8 @@ import ChatShell from './ChatShell'
 import Logo from './Logo'
 import PromptInput from './PromptInput'
 import Chip from './Chip'
+import Modal from './Modal'
+import { Settings, Plus } from 'lucide-react'
 
 type Msg = { id?: string, role: 'user' | 'assistant', text: string, meta?: any }
 
@@ -29,6 +31,8 @@ export default function Chat() {
   const [visibleTitles, setVisibleTitles] = useState<string[]>([])
   const titleTimersRef = useRef<number[]>([])
   const promptRef = useRef<HTMLTextAreaElement | null>(null)
+  const [showSettings, setShowSettings] = useState(false)
+  const [useCache, setUseCache] = useState<boolean>(true)
 
   // computed views
   const userMessages = messages.filter(m => m.role === 'user')
@@ -65,6 +69,18 @@ export default function Chat() {
       if (s?.max_question_length) setMaxQuestionLength(s.max_question_length)
     })()
   }, [])
+
+  // load persisted preference for cache usage
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('ringmini_use_cache')
+      if (raw !== null) setUseCache(raw === 'true')
+    } catch {}
+  }, [])
+
+  useEffect(() => {
+    try { localStorage.setItem('ringmini_use_cache', useCache ? 'true' : 'false') } catch {}
+  }, [useCache])
 
   // load persisted chat history (if any)
   useEffect(() => {
@@ -151,7 +167,7 @@ export default function Chat() {
 
     try {
       let errorHandled = false
-      const resp = await postChat({ query: q, stream: true }, controller.signal)
+      const resp = await postChat({ query: q, stream: true, use_cache: useCache }, controller.signal)
       if (!resp.ok) {
         const txt = await resp.text()
         throw new Error('stream failed: ' + txt)
@@ -436,8 +452,13 @@ export default function Chat() {
 
             <div className="right-panel">
                 <div style={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:8,marginBottom:16}}>
-                <div style={{fontWeight:700,marginRight:'auto'}}>Trò chuyện với Nhẫn Nhỏ</div>
-                <button className="button" style={{marginLeft:8}} onClick={newChat}>Tạo trò truyện mới</button>
+                <div style={{fontWeight:700,marginRight:'auto'}}>Chat với Nhẫn Nhỏ</div>
+                <button className="button icon-button" style={{display:'flex',alignItems:'center',gap:8}} onClick={() => setShowSettings(true)} aria-label="Cài đặt">
+                  <Settings size={16} /> <span className="btn-text">Cài đặt</span>
+                </button>
+                <button className="button icon-button" style={{marginLeft:8, display:'flex',alignItems:'center',gap:8}} onClick={newChat} aria-label="Tạo trò truyện mới">
+                  <Plus size={16} /> <span className="btn-text">Đoạn chat mới</span>
+                </button>
               </div>
 
               <div className={`chat-shell-holder`}>
@@ -475,6 +496,28 @@ export default function Chat() {
                 </div>
               </div>
             </div>
+
+            {showSettings && (
+              <Modal title={<><strong>Cài đặt</strong></>} onClose={() => setShowSettings(false)} width={420}>
+                <div className="modal-content" style={{display:'flex',flexDirection:'column',gap:12}}>
+                  <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12}}>
+                    <div style={{minWidth:0}}>
+                      <div style={{fontWeight:700,fontSize:15}}>Dùng bộ nhớ đệm (đang {useCache ? 'bật' : 'tắt'})</div>
+                      <div style={{fontSize:13,color:'var(--color-muted-700)',marginTop:4}}>
+                        
+                        {useCache ? 'Nhận ngay câu trả lời từ các câu hỏi tương tự.' : 'Luôn nhận được câu trả lời mới cho mỗi câu hỏi.'}
+                      </div>
+                    </div>
+                    <label className="checkbox-wrapper" aria-label="Sử dụng cache">
+                      <input type="checkbox" className="modal-checkbox" checked={useCache} onChange={e=>setUseCache(e.target.checked)} />
+                    </label>
+                  </div>
+                </div>
+                {/* <div style={{marginTop:12}} className="modal-footer">
+                  <button className="button" onClick={() => setShowSettings(false)}>Đóng</button>
+                </div> */}
+              </Modal>
+            )}
           </div>
         </div>
       )}

@@ -24,11 +24,15 @@ export default function ChatShell({ messages, containerRef, currentSummIdRef, st
                 <div className={"bubble " + (m.role === 'user' ? 'user' : 'assistant')}>
                   <div style={{display:'flex',alignItems:'center',gap:8,fontWeight:700, fontSize:12, marginBottom:6}}>
                     <div>{m.role === 'user' ? 'Bạn' : 'Nhẫn Nhỏ'}</div>
+                    {/* cached badge when message used cache */}
+                    {isAssistant && (m.meta?.cached === true || m.meta?.used?.cached === true || m.meta?.used?.cache_id) ? (
+                      <div className="cached-badge" title={m.meta?.used?.cache_id ? `Mã cache: ${m.meta.used.cache_id}` : 'Từ bộ nhớ đệm'}>Từ bộ nhớ đệm</div>
+                    ) : null}
                     {isAssistant && (
-                      (m.meta?.stage === 'summarizing' && m.id && m.id === currentSummIdRef.current) ? (
-                        <div style={{fontSize:12, color:'#0b7285', marginLeft:8, marginRight:6}}>({streamElapsedSec ?? 0}s)</div>
-                      ) : (m.meta?.elapsedSec != null ? (
-                        <div style={{fontSize:12, color:'#0b7285', marginLeft:8, marginRight:6}}>({m.meta.elapsedSec}s)</div>
+                      (m.meta?.stage === 'summarizing' && m.id && m.id === currentSummIdRef.current && streamElapsedSec != null && streamElapsedSec > 0) ? (
+                        <div style={{fontSize:12, color:'#0b7285', marginLeft:8, marginRight:6}}>({streamElapsedSec} giây)</div>
+                      ) : (m.meta?.elapsedSec != null && Number(m.meta.elapsedSec) > 0 ? (
+                        <div style={{fontSize:12, color:'#0b7285', marginLeft:8, marginRight:6}}>({m.meta.elapsedSec} giây)</div>
                       ) : null)
                     )}
                   </div>

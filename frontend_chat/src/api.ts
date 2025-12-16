@@ -3,7 +3,8 @@
 
 export async function postChat(payload: any, signal?: AbortSignal) {
   // Only send minimal fields expected by backend; avoid sending any tokens or secrets.
-  const safe = { query: payload.query, stream: !!payload.stream }
+  const safe: any = { query: payload.query, stream: !!payload.stream }
+  if (payload.use_cache !== undefined) safe.use_cache = !!payload.use_cache
   // fetch ephemeral token (short-lived, single-use) to prevent easy replay via curl
   let token: string | null = null
   try {

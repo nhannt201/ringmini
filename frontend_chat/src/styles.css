@@ -365,6 +365,113 @@
     padding-bottom: var(--safe-area-bottom)
 }
 
+/* Modal styles (simple, consistent with frontend app). Mobile uses slide-up presentation */
+.modal-overlay {
+    position: fixed;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(2,6,23,0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1200;
+    padding: 20px;
+}
+.modal-box {
+    background: var(--surface-1);
+    border-radius: 12px;
+    box-shadow: 0 12px 36px rgba(2,6,23,0.12);
+    max-width: 100%;
+    width: 420px;
+    overflow: hidden;
+}
+.modal-header { display:flex; align-items:center; justify-content:space-between; padding:12px 16px; border-bottom:1px solid var(--border-subtle) }
+.modal-title { font-weight:700 }
+.modal-close { background:transparent; border:0; font-size:20px; cursor:pointer }
+.modal-body { padding:16px }
+.modal-footer { padding:12px 16px; border-top:1px solid var(--border-subtle); display:flex; justify-content:flex-end; align-items:center }
+.modal-footer .button { margin: 0; }
+.modal-close { margin: 0; }
+
+@media (max-width: 640px) {
+    .modal-overlay { align-items: flex-end; padding: 0; }
+    .modal-box { border-radius: 14px 14px 0 0; width: 100%; max-width: 100%; }
+}
+
+/* prevent page body from scrolling when modal open */
+.modal-open { height: 100%; overflow: hidden; position: fixed; width: 100%; }
+
+/* mobile slide-up animation and better header */
+@media (max-width: 640px) {
+    .modal-box { transform: translateY(100%); animation: slideUp 260ms cubic-bezier(.2,.9,.2,1) both; box-shadow: 0 -10px 30px rgba(2,6,23,0.18); }
+    @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+    .modal-header { position: sticky; top: 0; background: var(--surface-1); z-index: 2; padding: 12px 16px; }
+    .modal-close { font-size:20px; padding:8px; border-radius:8px }
+    /* add safe side padding so modal content doesn't touch screen edges */
+    .modal-box { padding-left: 12px; padding-right: 12px; box-sizing: border-box }
+    /* ensure header title lines up with modal content padding */
+    .modal-header { padding-left: 16px; padding-right: 16px }
+    .modal-body { padding-left: 8px; padding-right: 8px }
+    /* hide the footer 'Đóng' button on small screens; keep the icon close visible */
+    .modal-footer .button { display: none }
+    /* extra padding for modal content area to avoid touching edges */
+    .modal-content { padding-left: 16px; padding-right: 16px; box-sizing: border-box }
+}
+
+/* toggle switch style for modal */
+.modal-checkbox { width: 18px; height: 18px; accent-color: var(--color-primary, #2b90e3); cursor: pointer }
+.checkbox-wrapper { display:inline-flex; align-items:center }
+@media (max-width:640px) {
+    .modal-checkbox { width:20px; height:20px }
+}
+
+/* ensure modal-body scrolls internally on small screens and respects safe area */
+.modal-body { overflow: auto; }
+@media (max-width: 640px) {
+    .modal-body { max-height: calc(100vh - 96px); padding-bottom: calc(var(--safe-area-bottom) + 16px); }
+}
+
+/* cached badge for messages served from cache */
+.cached-badge {
+    display:inline-block;
+    background: linear-gradient(90deg,#f1f5f9,#e6eef8);
+    color: #0b7285;
+    border: 1px solid rgba(11,114,133,0.12);
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight:700;
+    text-transform: none;
+}
+
+@media (max-width: 640px) {
+    .cached-badge { font-size: 10px; padding: 2px 6px; }
+}
+
+/* icon-button: keeps icon + text on desktop; hides text on small screens */
+.icon-button { display:inline-flex; align-items:center; gap:8px }
+.icon-button .btn-text { display:inline }
+@media (max-width: 640px) {
+    .icon-button { padding:8px; }
+    .icon-button .btn-text { display:none }
+}
+
+/* Modal improvements: prevent content overflow on small screens */
+.modal-box {
+    max-height: calc(100vh - 48px);
+    overflow: hidden;
+}
+.modal-body {
+    max-height: calc(100vh - 160px);
+    overflow: auto;
+}
+@media (max-width: 640px) {
+    .modal-box { max-height: calc(100vh - 12px); overflow: hidden; border-radius: 14px 14px 0 0 }
+    .modal-body { max-height: calc(100vh - 96px); overflow: auto; padding-bottom: calc(var(--safe-area-bottom) + 12px) }
+}
+
 .chat-shell-holder.collapsed {
     max-height: 520px;
     opacity: 1

@@ -98,14 +98,17 @@ export default function Header(){
         <HealthDot ok={health?.redis} label="Redis" />
         <button className="button" style={{marginLeft:8}} onClick={async ()=>{
           try {
-            const res = await api.post('/admin/redis/clear');
+            if (!confirm('Xác nhận dọn toàn bộ cache Redis và Qdrant public_chat_cache?')) return;
+            const res = await api.post('/admin/clear-all-cache');
             if (res.data && res.data.ok) {
-              toast.success('Đã dọn Redis (xóa ' + (res.data.deleted || 0) + ' mục)');
+              const r = res.data;
+              toast.success('Đã dọn cache. Redis: ' + (r.redisDeleted || 0) + ', Qdrant dropped: ' + String(!!r.qdrantCollectionDropped));
             } else {
-              toast.error('Dọn Redis thất bại');
+              toast.error('Dọn cache thất bại');
             }
-          } catch (e) {
-            toast.error('Lỗi khi gọi API dọn Redis');
+          } catch (e:any) {
+            const detail = e?.response?.data?.error || e?.message || 'unknown';
+            toast.error('Lỗi khi dọn cache: ' + detail);
           }
         }}>Dọn cache</button>
       </div>

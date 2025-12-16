@@ -3,11 +3,13 @@ import pool from '@/db';
 import crypto from 'crypto';
 import { embedText } from '@/services/ollama';
 import { createEphemeralToken, validateEphemeralTokenAndConsume } from '@/services/ephemeral_token';
-import { searchVectors, getCollectionInfo, chooseVectorName, upsertPoint, createQdrantCollection } from '@/services/qdrant';
+import { searchVectors, getCollectionInfo, chooseVectorName, upsertPoint, createQdrantCollection, deletePoint } from '@/services/qdrant';
 import redisClient from '@/services/redis_client';
-import { generateText } from '@/services/ollama_gen';
 import axios from 'axios';
 import { OLLAMA_HOST, PUBLIC_CHAT_CACHE_TTL_SECONDS, PUBLIC_CHAT_CACHE_CHUNK_SIZE, PUBLIC_CHAT_CACHE_CHUNK_DELAY_MS, PUBLIC_CHAT_CACHE_MIN_SCORE } from '@/config';
+import { sanitizeForPrompt, sanitizeChunk, parseStreamedText, extractResponse, extractResponseNonStream } from './public_chat_helpers';
+import * as CacheSvc from '@/services/public_chat_cache';
+import * as GenSvc from '@/services/public_chat_gen';
 
 const router = Router();
 
@@ -70,6 +72,8 @@ router.post('/', async (req, res) => {
     // determine qdrant collection name or multi-collection search
     let qName: string | null = null;
     const publicPrimary = setting.public_primary_collection || setting.publicPrimaryCollection || null;
+    // whether public search should query all collections
+    const publicAll = publicPrimary && String(publicPrimary).toLowerCase() === 'all';
     if (collectionType) qName = String(collectionType);
     else if (collectionId) {
       const [cols] = await pool.query('SELECT type FROM collections WHERE id = ?', [collectionId]);
@@ -89,111 +93,46 @@ router.post('/', async (req, res) => {
     if (!qName && !(publicPrimary && String(publicPrimary).toLowerCase() === 'all')) return res.status(500).json({ error: 'no collection configured' });
 
     // sanitize user query for prompt/embedding to reduce prompt-injection risk
-    function sanitizeForPrompt(s: any){
-      try{
-        return String(s || '')
-          .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
-          .replace(/<[^>]*>/g, '')
-          .replace(/[\u0000-\u001F\u007F]+/g, '')
-          .trim();
-      }catch{ return String(s || '') }
-    }
     const safeUserQuery = sanitizeForPrompt(userQuery);
     // embed sanitized query
     const vector = await embedText(safeUserQuery);
 
     // --- check semantic cache (Qdrant + Redis) for fast replies ---
+    const useCacheFlag = (req.body && typeof req.body.use_cache !== 'undefined') ? Boolean(req.body.use_cache) : true;
     try {
-      if (redisClient) {
+      if (redisClient && useCacheFlag) {
         const cacheCollection = 'public_chat_cache';
         try {
-            // ensure cache collection exists (best-effort) so search won't fail with 404
-            try { await createQdrantCollection(cacheCollection, Array.isArray(vector) ? vector.length : 768, 'vector_text'); } catch (e) { /* ignore */ }
-            const info = await getCollectionInfo(cacheCollection);
-            const vName = chooseVectorName(info, 'vector_text');
-            const qres = await searchVectors(cacheCollection, vector, 1, Number(PUBLIC_CHAT_CACHE_MIN_SCORE) || 0.8, vName);
-            const hits = qres?.result || qres?.points || qres?.data || qres || [];
-            // require a strictly greater similarity than the configured minimum to accept cached response
-            const acceptedHit = (hits && hits.length) ? hits[0] : null;
-            if (acceptedHit) {
-              const scoreVal = (typeof acceptedHit.score === 'number') ? acceptedHit.score : (acceptedHit.payload?.score ?? acceptedHit.payload?.vector_score ?? null);
-              if (typeof scoreVal === 'number') {
-                if (!(scoreVal > Number(PUBLIC_CHAT_CACHE_MIN_SCORE))) {
-                  // treat as no cache hit
-                  // continue to perform live search later
-                  // skip cached-response fast path
-                  // (do nothing here)
-                } else {
-                  // proceed with cache flow using this hit
-                }
-              }
-            }
-          if (hits && hits.length) {
-            const hit = hits[0];
+          await CacheSvc.ensureCacheCollection(cacheCollection, Array.isArray(vector) ? vector.length : 768);
+          const hit = await CacheSvc.findCacheHit(cacheCollection, vector);
+          if (hit) {
             const cacheId = hit.payload?.cache_id ?? hit.payload?.cacheId ?? null;
             if (cacheId) {
-              const cached = await redisClient.get(`public:cache:${cacheId}`);
+              const cached = await CacheSvc.getCachedText(cacheId);
               if (cached) {
-                // fast path: return cached response — fetch titles from the relevant collections
-                // and simulate streaming so frontend sees analysis/hits/summarizing/stream events
+                // prepare titles
                 let titles: any[] = [];
                 try {
                   if (!publicAll && qName) {
-                    try {
-                      const infoQ = await getCollectionInfo(qName as string);
-                      const vNameQ = chooseVectorName(infoQ, 'vector_text');
-                      const qresQ = await searchVectors(qName as string, vector, Number(topK) || 5, scoreThreshold, vNameQ);
-                      const hitsQ = qresQ?.result || qresQ?.points || qresQ?.data || qresQ || [];
-                      const ids = hitsQ.map((h:any)=>h.id).filter(Boolean);
-                      if (ids && ids.length) {
-                        const [rows] = await pool.query(`SELECT id, title FROM contents WHERE id IN (${ids.map(()=>'?').join(',')})`, ids);
-                        // @ts-ignore
-                        titles = (rows as any[]).map(r => ({ title: r.title }));
-                      } else {
-                        titles = hitsQ.map((h:any)=>({ title: h.payload?.title || null }));
-                      }
-                    } catch (e) {
-                      titles = [];
+                    const infoQ = await getCollectionInfo(qName as string);
+                    const vNameQ = chooseVectorName(infoQ, 'vector_text');
+                    const qresQ = await searchVectors(qName as string, vector, Number(topK) || 5, scoreThreshold, vNameQ);
+                    const hitsQ = qresQ?.result || qresQ?.points || qresQ?.data || qresQ || [];
+                    const ids = hitsQ.map((h:any)=>h.id).filter(Boolean);
+                    if (ids && ids.length) {
+                      const [rows] = await pool.query(`SELECT id, title FROM contents WHERE id IN (${ids.map(()=>'?').join(',')})`, ids);
+                      // @ts-ignore
+                      titles = (rows as any[]).map(r => ({ title: r.title }));
+                    } else {
+                      titles = hitsQ.map((h:any)=>({ title: h.payload?.title || null }));
                     }
-                  } else {
-                    // publicAll case: best-effort use payload titles from cache search hit
-                    titles = [];
                   }
                 } catch (e) { titles = []; }
-                // force simulate stream for cached responses so UI sees streaming events
-                const wantStream = true;
-                if (wantStream) {
-                  try { res.setHeader('X-Accel-Buffering', 'no'); } catch (e) {}
-                  try { req.socket?.setTimeout(0); } catch (e) {}
-                  try { (res as any).socket?.setTimeout(0); } catch (e) {}
-                  res.setHeader('Content-Type', 'text/event-stream');
-                  res.setHeader('Cache-Control', 'no-cache');
-                  res.setHeader('Connection', 'keep-alive');
-                  res.flushHeaders?.();
-
-                  // analysis event (cached) — include discovered titles
-                  res.write(`event: analysis\ndata: ${JSON.stringify({ titles: titles || [], cached: true, cache_id: cacheId })}\n\n`);
-                  // summarizing event
-                  res.write(`event: summarizing\ndata: ${JSON.stringify({ status: 'summarizing', cached: true })}\n\n`);
-                  // stream cached response in small chunks to simulate streaming
-                  const text = String(cached || '');
-                  const CHUNK = Number(PUBLIC_CHAT_CACHE_CHUNK_SIZE) || 256;
-                  const DELAY = Number(PUBLIC_CHAT_CACHE_CHUNK_DELAY_MS) || 15;
-                  for (let i = 0; i < text.length; i += CHUNK) {
-                    const part = text.slice(i, i + CHUNK);
-                    try { res.write(`event: stream\ndata: ${JSON.stringify({ chunk: part })}\n\n`) } catch (e) {}
-                    // small pause to simulate streaming
-                    // eslint-disable-next-line no-await-in-loop
-                    await new Promise(r => setTimeout(r, DELAY));
-                  }
-                  // done
-                  const result = { response: text, used: { cached: true, cache_id: cacheId } };
-                  res.write(`event: done\ndata: ${JSON.stringify(result)}\n\n`);
-                  res.end();
-                  return;
-                } else {
-                  return res.json({ response: cached, used: { cached: true, cache_id: cacheId } });
-                }
+                await CacheSvc.streamCachedResponse(res, String(cached || ''), titles, cacheId);
+                return;
+              } else {
+                // delete stale qdrant point
+                try { await CacheSvc.deleteStalePoint(cacheCollection, cacheId); } catch (e) {}
               }
             }
           }
@@ -206,7 +145,6 @@ router.post('/', async (req, res) => {
     }
     // perform search — either single collection or across all collections when publicPrimary === 'all'
     const normalized: any[] = [];
-    const publicAll = publicPrimary && String(publicPrimary).toLowerCase() === 'all';
     if (!publicAll) {
       const info = await getCollectionInfo(qName as string);
       const vName = chooseVectorName(info, 'vector_text');
@@ -252,7 +190,6 @@ router.post('/', async (req, res) => {
     if (normalized.length) {
       // group ids by collection_id (if present) otherwise treat as single collection
       const byCollection: Record<string, number[]> = {}
-      const defaultCollectionId = null
       for (const n of normalized) {
         const cid = (n.collection_id != null) ? String(n.collection_id) : 'default'
         byCollection[cid] = byCollection[cid] || []
@@ -366,105 +303,15 @@ router.post('/', async (req, res) => {
 
       let finalAnswer: any = null;
       try {
-        const genUrlCandidates = [`${OLLAMA_HOST}/api/generate`, `${OLLAMA_HOST}/generate`];
-        let genRes: any = null;
-        for (const url of genUrlCandidates) {
-          try {
-            genRes = await axios.post(url, { prompt, model: chosenModel, temperature, stream: true }, { responseType: 'stream', timeout: 0 });
-            if (genRes && genRes.data) {
-              upstreamStream = genRes.data;
-              break
-            }
-          } catch (err) { genRes = null }
-        }
-        if (!genRes || !genRes.data) {
-          finalAnswer = await generateText(prompt, chosenModel, Number(temperature) || 0, false);
-        } else {
-          const stream = genRes.data as any;
-          let acc = '';
-          function sanitizeChunk(s: string) {
-            try {
-              const lines = String(s || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean)
-              let out = ''
-              for (const ln of lines) {
-                let parsed: any = null
-                try { parsed = JSON.parse(ln) } catch { parsed = ln }
-                // if parsed is a JSON-encoded string, attempt to decode repeatedly
-                let safetyGuard = 0
-                while (typeof parsed === 'string' && safetyGuard < 5) {
-                  try { parsed = JSON.parse(parsed); } catch { break }
-                  safetyGuard++
-                }
-                if (parsed && typeof parsed === 'object') {
-                  // prefer explicit response/text fields
-                  if (typeof parsed.response === 'string' && parsed.response.trim()) out += parsed.response
-                  else if (typeof parsed.text === 'string' && parsed.text.trim()) out += parsed.text
-                  else if (typeof parsed.chunk === 'string' && parsed.chunk.trim()) {
-                    // nested chunk: recurse
-                    out += sanitizeChunk(parsed.chunk)
-                  } else {
-                    // no textual fields found — skip to avoid leaking internal metadata
-                  }
-                } else if (typeof parsed === 'string') {
-                  // skip numeric-heavy fragments or internal metadata fragments
-                  const numericLike = /^[-\d,\s\[\]]+$/.test(parsed)
-                  const manyCommas = (parsed.match(/,/g) || []).length > 30
-                  const containsMetaKeys = /\b(context|total_duration|prompt_eval|eval_count|load_duration)\b/i.test(parsed)
-                  if (numericLike || manyCommas || containsMetaKeys) {
-                    // skip potentially sensitive numeric/vector fragments
-                  } else {
-                    out += parsed
-                  }
-                }
-              }
-              return out
-            } catch (e) {
-              return ''
-            }
-          }
-          stream.on('data', (chunk: any) => {
-            try {
-              const s = chunk instanceof Buffer ? chunk.toString('utf8') : String(chunk);
-              acc += s;
-              const extracted = sanitizeChunk(s)
-              if (extracted && extracted.length > 0) {
-                try { res.write(`event: stream\ndata: ${JSON.stringify({ chunk: extracted })}\n\n`) } catch (e) {}
-              }
-            } catch (e) {}
-          })
-          await new Promise<void>((resolve, reject) => { stream.on('end', () => resolve()); stream.on('close', () => resolve()); stream.on('error', (err: any) => reject(err)); })
-          finalAnswer = acc;
-        }
+        // Use generation service which handles streaming + fallback
+        finalAnswer = await GenSvc.generateWithStream(String(prompt), chosenModel, Number(temperature) || 0, (chunk) => {
+          try { res.write(`event: stream\ndata: ${JSON.stringify({ chunk })}\n\n`); } catch (e) {}
+        });
       } catch (genErr) {
-        try { finalAnswer = await generateText(prompt, chosenModel, Number(temperature) || 0, false) } catch (e) { finalAnswer = '' }
+        try { finalAnswer = await GenSvc.generateWithStream(String(prompt), chosenModel, Number(temperature) || 0); } catch (e) { finalAnswer = '' }
       }
 
-      function extractResponse(a: any): string {
-        if (a === null || a === undefined) return '';
-        if (typeof a === 'string') {
-          try { const parsed = JSON.parse(a); return extractResponse(parsed); } catch (e) { return a; }
-        }
-        if (Array.isArray(a)) { return a.map(item => typeof item === 'string' ? item : JSON.stringify(item)).join('\n'); }
-        if (typeof a === 'object') {
-          if (typeof a.response === 'string') return a.response;
-          if (typeof a.text === 'string') return a.text;
-          if (Array.isArray(a.generations) && a.generations[0]?.text) return a.generations[0].text;
-          if (Array.isArray(a.results) && a.results[0]?.text) return a.results[0].text;
-          try { return JSON.stringify(a); } catch { return String(a); }
-        }
-        return String(a);
-      }
-      function parseStreamedText(raw: string): string {
-        try {
-          const lines = String(raw || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean)
-          let out = ''
-          for (const ln of lines) {
-            try { const j = JSON.parse(ln); if (j.response) out += String(j.response); else if (j.text) out += String(j.text); else if (typeof j === 'string') out += j } catch { out += ln }
-          }
-          return out
-        } catch (e) { return String(raw || '') }
-      }
-      const processedFinal = (typeof finalAnswer === 'string') ? parseStreamedText(finalAnswer) : finalAnswer
+      const processedFinal = (typeof finalAnswer === 'string') ? parseStreamedText(finalAnswer) : finalAnswer;
       const finalResponse = extractResponse(processedFinal);
 
       const result = { response: finalResponse, used: { snippetsCount: snippets.length, topK: topK, charUsed: totalChars, used_secondary: usedSecondary } };
@@ -483,16 +330,16 @@ router.post('/', async (req, res) => {
                 const up = await upsertPoint(cacheCollection, { id: cacheId, vector, payload: { cache_id: cacheId, question: String(safeUserQuery).slice(0, 500) } }, 'vector_text');
                 try { console.debug('qdrant cache upsert ok', { cacheCollection, cacheId, up: up?.data || up }); } catch (e) {}
                 // quick verification search (best-effort)
-                try {
-                  const vInfo = await getCollectionInfo(cacheCollection);
-                  const vName = chooseVectorName(vInfo, 'vector_text');
-                  const verify = await searchVectors(cacheCollection, vector, 1, 0, vName);
-                  try { console.debug('qdrant cache verify', { cacheCollection, cacheId, verifyCount: (verify?.result || verify?.points || []).length }); } catch (e) {}
-                } catch (ve) {
-                  try { console.warn('qdrant cache verify failed', { cacheCollection, cacheId, err: ve?.response?.data || ve?.message || ve }); } catch (e) {}
-                }
+                  try {
+                    const vInfo = await getCollectionInfo(cacheCollection);
+                    const vName = chooseVectorName(vInfo, 'vector_text');
+                    const verify = await searchVectors(cacheCollection, vector, 1, 0, vName);
+                    try { console.debug('qdrant cache verify', { cacheCollection, cacheId, verifyCount: (verify?.result || verify?.points || []).length }); } catch (e) {}
+                  } catch (ve) {
+                    try { console.warn('qdrant cache verify failed', { cacheCollection, cacheId, err: (ve as any)?.response?.data || (ve as any)?.message || ve }); } catch (e) {}
+                  }
               } catch (qe) {
-                try { console.error('qdrant cache upsert failed', { cacheCollection, cacheId, err: qe?.response?.data || qe?.message || qe }); } catch (e) {}
+                try { console.error('qdrant cache upsert failed', { cacheCollection, cacheId, err: (qe as any)?.response?.data || (qe as any)?.message || qe }); } catch (e) {}
               }
             } catch (qeOuter) {
               // ignore qdrant cache upsert errors
@@ -511,20 +358,7 @@ router.post('/', async (req, res) => {
       const result = { response: noResultsMsg, used: { snippetsCount: 0, topK: topK, charUsed: 0 } };
       return res.json(result);
     }
-    const answer = await generateText(prompt, chosenModel, Number(temperature) || 0, false);
-    function extractResponseNonStream(a: any): string {
-      if (a === null || a === undefined) return '';
-      if (typeof a === 'string') { try { const parsed = JSON.parse(a); return typeof parsed === 'string' ? parsed : JSON.stringify(parsed); } catch (e) { return a; } }
-      if (Array.isArray(a)) return a.map(item => typeof item === 'string' ? item : JSON.stringify(item)).join('\n');
-      if (typeof a === 'object') {
-        if (typeof a.response === 'string') return a.response;
-        if (typeof a.text === 'string') return a.text;
-        if (Array.isArray(a.generations) && a.generations[0]?.text) return a.generations[0].text;
-        if (Array.isArray(a.results) && a.results[0]?.text) return a.results[0].text;
-        try { return JSON.stringify(a); } catch { return String(a); }
-      }
-      return String(a);
-    }
+    const answer = await GenSvc.generateWithStream(String(prompt), chosenModel, Number(temperature) || 0);
     const finalResponse = extractResponseNonStream(answer);
     // store in Redis + Qdrant cache (best-effort)
     try {
@@ -543,8 +377,8 @@ router.post('/', async (req, res) => {
               const vName = chooseVectorName(vInfo, 'vector_text');
               const verify = await searchVectors(cacheCollection, vector, 1, 0, vName);
               try { console.debug('qdrant cache verify', { cacheCollection, cacheId, verifyCount: (verify?.result || verify?.points || []).length }); } catch (e) {}
-            } catch (ve) { try { console.warn('qdrant cache verify failed', { cacheCollection, cacheId, err: ve?.response?.data || ve?.message || ve }); } catch (e) {} }
-          } catch (qe) { try { console.error('qdrant cache upsert failed', { cacheCollection, cacheId, err: qe?.response?.data || qe?.message || qe }); } catch (e) {} }
+            } catch (ve) { try { console.warn('qdrant cache verify failed', { cacheCollection, cacheId, err: (ve as any)?.response?.data || (ve as any)?.message || ve }); } catch (e) {} }
+          } catch (qe) { try { console.error('qdrant cache upsert failed', { cacheCollection, cacheId, err: (qe as any)?.response?.data || (qe as any)?.message || qe }); } catch (e) {} }
         } catch (qeOuter) {}
       }
     } catch (re) {}

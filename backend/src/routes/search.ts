@@ -80,7 +80,7 @@ router.post('/', async (req, res) => {
       }
     } catch (err:any) {
       // If Qdrant reports missing vector name or bad input, return empty results to avoid 500 in UI
-      const msg = err?.response?.data || err?.message || ''
+      const msg = (err as any)?.response?.data || (err as any)?.message || ''
       console.warn('qdrant search error, returning empty results to UI', msg)
       try { console.log('qdrant error response headers:', JSON.stringify(err?.response?.headers || {})); } catch (e) {}
       return res.json([])
@@ -136,7 +136,7 @@ router.post('/', async (req, res) => {
     res.json(finalResults.slice(0, finalLimit));
   } catch (e: any) {
     console.error('search error', e);
-    const detail = e?.response?.data ? e.response.data : (e?.message?.toString?.() || String(e));
+    const detail = (e as any)?.response?.data ? (e as any).response.data : ((e as any)?.message?.toString?.() || String(e));
     res.status(500).json({ error: 'search failed', detail });
   }
 });

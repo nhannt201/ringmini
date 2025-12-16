@@ -15,7 +15,8 @@ import fetchTitle from '@/routes/fetch_title';
 import stats from '@/routes/stats';
 import chatSettings from '@/routes/chat_settings';
 import publicChatSettings from '@/routes/public_chat_settings';
-import stats from '@/routes/stats';
+import { spawn } from 'child_process';
+import path from 'path';
 
 const app = express();
 app.use(express.json());
@@ -53,6 +54,31 @@ async function start() {
     console.error('DB error', err);
   }
   app.listen(PORT, () => console.log('Server listening on', PORT));
+
+  // Reconciliation: run the CLI script once on startup and then every hour
+  try {
+    const shouldRun = process.env.RECONCILE_DISABLED !== '1' && process.env.RECONCILE_DISABLED !== 'true';
+    if (shouldRun) {
+      const scriptPath = path.join(process.cwd(), 'scripts', 'reconcile_public_cache.js');
+      function runReconcile() {
+        try {
+          console.log('Starting reconcile_public_cache.js', scriptPath);
+          const p = spawn(process.execPath, [scriptPath], { stdio: 'inherit' });
+          p.on('error', (err) => console.warn('reconcile spawn error', err));
+          p.on('close', (code) => console.log('reconcile process exited', code));
+        } catch (e) {
+          console.warn('reconcile failed to start', e);
+        }
+      }
+      // run now (best-effort)
+      runReconcile();
+      // schedule hourly (3600_000 ms)
+      const intervalMs = Number(process.env.RECONCILE_INTERVAL_MS || String(60 * 60 * 1000));
+      setInterval(runReconcile, intervalMs);
+    }
+  } catch (e) {
+    console.warn('reconcile scheduling error', e);
+  }
 }
 
 start();

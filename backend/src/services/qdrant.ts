@@ -72,7 +72,18 @@ export async function upsertPoint(collection: string, point: { id: number | stri
 }
 
 export async function deletePoint(collection: string, id: number | string) {
-  return client.post(`/collections/${encodeURIComponent(collection)}/points/delete`, { ids: [id] });
+  try {
+    return await client.post(`/collections/${encodeURIComponent(collection)}/points/delete`, { ids: [id] });
+  } catch (err: any) {
+    // Some Qdrant builds expect different delete shapes or fail on string ids.
+    // Fallback: attempt delete by payload filter for common `cache_id` payload.
+    try {
+      return await client.post(`/collections/${encodeURIComponent(collection)}/points/delete`, { filter: { must: [{ key: 'cache_id', match: { value: id } }] } });
+    } catch (err2) {
+      // rethrow original error if fallback also fails
+      throw err;
+    }
+  }
 }
 
 export async function deletePointsByPayload(collection: string, key: string, value: string | number) {
@@ -104,7 +115,7 @@ export async function deletePointsByPayload(collection: string, key: string, val
       if (res && res.status && res.status >= 200 && res.status < 300) return res
     } catch (err: any) {
       lastErr = err
-      try { console.warn('deletePointsByPayload attempt failed', { collection, body, status: err?.response?.status, data: err?.response?.data }) } catch {}
+      try { console.warn('deletePointsByPayload attempt failed', { collection, body, status: (err as any)?.response?.status, data: (err as any)?.response?.data }) } catch {}
       // try next
     }
   }
@@ -161,7 +172,7 @@ export async function searchVectors(collection: string, vector: number[], limit 
       return res.data;
     } catch (err: any) {
       lastErr = err;
-      try { console.warn('qdrant search attempt failed', attempt.desc, err?.response?.data || err?.message || err); } catch(e){}
+      try { console.warn('qdrant search attempt failed', attempt.desc, (err as any)?.response?.data || (err as any)?.message || err); } catch(e){}
       // try next shape
     }
   }
