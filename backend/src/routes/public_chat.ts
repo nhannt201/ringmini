@@ -261,8 +261,8 @@ router.post('/', async (req, res) => {
         usedSecondary = true;
       }
     } catch (e) {}
-    // const guard = 'QUY TẮC: Chỉ trả về câu trả lời ngắn gọn, trực tiếp và liên quan. KHÔNG lặp lại câu hỏi hoặc nội dung của các kết quả tìm kiếm.';
-    // prompt = guard + '\n\n' + prompt;
+    const guard = 'QUY TẮC: Chỉ trả về câu trả lời ngắn gọn, trực tiếp và liên quan. KHÔNG lặp lại câu hỏi hoặc nội dung của các kết quả tìm kiếm.';
+    prompt = guard + '\n\n' + prompt;
 
     if (req.body && req.body.stream) {
       // support long-lived streaming: disable proxy buffering and remove socket timeout

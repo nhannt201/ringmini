@@ -156,11 +156,19 @@ export default function Chat() {
     // keep full history visible when sending (preserve prior messages)
     // clear left reference chips until new analysis results arrive
     setVisibleTitles([])
+    // prepare an analysis bubble immediately so the UI shows "Đang tìm kiếm..." each time
+    const analysisId = String(Date.now())
     // immediately append the user's message so it's visible, but avoid accidental duplicates
     setMessages(prev => {
       const last = prev[prev.length - 1]
       if (last && last.role === 'user' && String(last.text).trim() === q) return prev
       return [...prev, { role: 'user', text: q }]
+    })
+    // add a local analysis bubble so users see the searching state immediately
+    setMessages(prev => {
+      // remove previous analysis bubbles
+      const withoutAnalysis = prev.filter(pm => !(pm.meta?.stage === 'analysis'))
+      return [...withoutAnalysis, { id: analysisId, role: 'assistant', text: 'Đang tìm kiếm thông tin cho câu hỏi...', meta: { stage: 'analysis', titles: [] } }]
     })
     recentSends.current.push(Date.now())
     setInput('')
