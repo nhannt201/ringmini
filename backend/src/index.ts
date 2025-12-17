@@ -19,6 +19,8 @@ import chatSettings from '@/routes/chat_settings';
 import publicChatSettings from '@/routes/public_chat_settings';
 import { spawn } from 'child_process';
 import path from 'path';
+import fs from 'fs';
+import crypto from 'crypto';
 
 const app = express();
 app.use(express.json());
@@ -30,6 +32,36 @@ if (process.env.NODE_ENV !== 'production') {
   const corsOptions = CORS_ORIGIN === '*' ? { origin: true } : { origin: CORS_ORIGIN, credentials: true };
   app.use(cors(corsOptions));
 }
+
+// API key enforcement: allow public endpoints under /api/public and /api/health without a key.
+// All other /api/* routes require a valid `x-api-key` header or `api_key` query parameter.
+const INTERNAL_KEY = process.env.INTERNAL_API_KEY || process.env.BACKEND_INTERNAL_API_KEY;
+if (!INTERNAL_KEY) {
+  // generate a key and persist locally so operators can retrieve it
+  const gen = crypto.randomBytes(24).toString('hex');
+  process.env.INTERNAL_API_KEY = gen;
+  try {
+    const keyFile = path.join(process.cwd(), '.internal_api_key');
+    fs.writeFileSync(keyFile, gen, { encoding: 'utf8', flag: 'w' });
+    console.warn('No INTERNAL_API_KEY provided — generated key and wrote to', keyFile);
+  } catch (e) {
+    console.warn('No INTERNAL_API_KEY provided — generated key (not written to disk):', gen);
+  }
+} else {
+  console.log('Using INTERNAL_API_KEY from environment');
+}
+
+app.use((req, res, next) => {
+  // Allow preflight
+  if (req.method === 'OPTIONS') return next();
+  const publicPrefix = '/api/public';
+  if (req.path === '/api/health' || req.path.startsWith(publicPrefix)) return next();
+  const provided = (req.headers['x-api-key'] as string) || String(req.query?.api_key || '');
+  if (!provided || provided !== process.env.INTERNAL_API_KEY) {
+    return res.status(401).send({ error: 'Missing or invalid API key' });
+  }
+  return next();
+});
 
 app.use('/api/health', health);
 app.use('/api/collections', collections);

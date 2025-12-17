@@ -124,6 +124,20 @@ export async function deletePointsByPayload(collection: string, key: string, val
 }
 
 export async function searchVectors(collection: string, vector: number[], limit = 20, scoreThreshold?: number, vectorName = 'vector_text') {
+  // Ensure collection exists (best-effort). If collection missing, try to create it using the detected vector size.
+  try {
+    const info = await getCollectionInfo(collection);
+    if (!info) {
+      try {
+        await createQdrantCollection(collection, Array.isArray(vector) ? vector.length : 768, vectorName);
+      } catch (e) {
+        // ignore create errors here; they'll surface in subsequent requests
+      }
+    }
+  } catch (e) {
+    // ignore
+  }
+
   // Try multiple request shapes to accommodate different Qdrant API expectations
   const url = `/collections/${encodeURIComponent(collection)}/points/search`;
 

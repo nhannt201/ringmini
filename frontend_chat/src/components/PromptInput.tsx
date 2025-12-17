@@ -12,7 +12,7 @@ type Props = {
   inputRef?: React.RefObject<HTMLTextAreaElement>
 }
 
-export default function PromptInput({ value, setValue, onSend, loading = false, maxQuestionLength = 500, placeholder = 'Hỏi Ringmini', inputRef }: Props){
+export default function PromptInput({ value, setValue, onSend, loading = false, maxQuestionLength = 200, placeholder = 'Hỏi Ringmini', inputRef }: Props){
   const trimmed = (value || '').trim()
   // show send button when there's text or when loading (loader replaces icon)
   const showSend = !!trimmed || loading
@@ -20,7 +20,7 @@ export default function PromptInput({ value, setValue, onSend, loading = false, 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
-      if (!loading && trimmed && !(trimmed.length > (maxQuestionLength || 500))) onSend()
+      if (!loading && trimmed && !(trimmed.length > (maxQuestionLength || 200))) onSend()
     }
   }
 
