@@ -1,7 +1,8 @@
 import React from 'react'
 
 export function linkifyRender(finalText: string, msg: any, _titleCacheRef?: any, _setMessages?: any) {
-  if (!finalText) return finalText
+  // Always return a React node. Avoid returning raw undefined which can render as "undefined".
+  if (!finalText) return <div style={{whiteSpace:'pre-wrap'}}>{finalText ?? ''}</div>
   // only match domains with these allowed TLDs to avoid accidental matches
   const allowedTlds = ['com','org','net','io','ai','gov','edu','vn','xyz','dev','info']
   const tldPattern = allowedTlds.join('|')

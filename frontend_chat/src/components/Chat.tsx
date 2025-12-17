@@ -502,10 +502,9 @@ export default function Chat() {
                 <div className="modal-content" style={{display:'flex',flexDirection:'column',gap:12}}>
                   <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12}}>
                     <div style={{minWidth:0}}>
-                      <div style={{fontWeight:700,fontSize:15}}>Dùng bộ nhớ đệm (đang {useCache ? 'bật' : 'tắt'})</div>
+                      <div style={{fontWeight:700,fontSize:15}}>Dùng bộ nhớ đệm</div>
                       <div style={{fontSize:13,color:'var(--color-muted-700)',marginTop:4}}>
-                        
-                        {useCache ? 'Nhận ngay câu trả lời từ các câu hỏi tương tự.' : 'Luôn nhận được câu trả lời mới cho mỗi câu hỏi.'}
+                        Khi bật: lần đầu hệ thống tạo và lưu câu trả lời, những lần sau các câu hỏi tương tự sẽ được trả nhanh từ bộ nhớ đệm. Khi tắt: luôn tạo câu trả lời mới.
                       </div>
                     </div>
                     <label className="checkbox-wrapper" aria-label="Sử dụng cache">
@@ -513,9 +512,9 @@ export default function Chat() {
                     </label>
                   </div>
                 </div>
-                {/* <div style={{marginTop:12}} className="modal-footer">
+                <div style={{marginTop:12}} className="modal-footer">
                   <button className="button" onClick={() => setShowSettings(false)}>Đóng</button>
-                </div> */}
+                </div>
               </Modal>
             )}
           </div>

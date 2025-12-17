@@ -31,3 +31,11 @@
 
 /* Prefer dark text on light backgrounds */
 body{background:var(--surface-2);color:var(--color-fg)}
+
+/* Summarizing / thinking cluster visual style */
+.summarizing-cluster{
+  background: linear-gradient(180deg, rgba(240,242,245,0.9), rgba(245,247,250,0.85));
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--border-radius-md);
+  padding: 10px 12px;
+}
