@@ -105,14 +105,22 @@ export default function Chat() {
     // clear timers and reveal new titles only when there are titles to show
     titleTimersRef.current.forEach(t => clearTimeout(t))
     titleTimersRef.current = []
-    const titles = leftAnalysis?.meta?.titles || []
+    const raw = leftAnalysis?.meta?.titles || []
+    // normalize to strings and deduplicate while preserving order
+    const titles: string[] = []
+    const seen = new Set<string>()
+    ;(Array.isArray(raw) ? raw : []).forEach((t: any) => {
+      const s = (typeof t === 'string') ? t : (t && (t.title ?? String(t)))
+      const key = String(s || '')
+      if (!seen.has(key) && key) { seen.add(key); titles.push(key) }
+    })
     if (!Array.isArray(titles) || titles.length === 0) return
     // reset visible titles when we have new titles arriving
     setVisibleTitles([])
     // reveal each with a small stagger
-    titles.forEach((t: any, idx: number) => {
+    titles.forEach((t: string, idx: number) => {
       const to = window.setTimeout(() => {
-        setVisibleTitles(prev => [...prev, typeof t === 'string' ? t : (t.title || t)])
+        setVisibleTitles(prev => [...prev, t])
       }, idx * 120)
       titleTimersRef.current.push(to)
     })
@@ -410,7 +418,7 @@ export default function Chat() {
                       <div className="left-chips" style={{display:'flex',flexDirection:'column',gap:8,overflow:'visible',padding:'8px 0',width:'100%'}}>
                         {shownTitles.map((t:string, idx:number) => (
                           <Chip
-                            key={idx}
+                                    key={t || idx}
                             className="show left-chip"
                             onClick={() => {
                               if (loading) return
