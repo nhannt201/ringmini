@@ -36,12 +36,7 @@ export default function StatisticsPage(){
         </tbody>
       </table>
 
-      <h4 style={{marginTop:16}}>Từ khóa hàng đầu</h4>
-      <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
-        {topKeywords.map((k:any)=>(
-          <div key={k.keyword} style={{padding:8,border:'1px solid #eee',borderRadius:6}}>{k.keyword} ({k.count})</div>
-        ))}
-      </div>
+      {/* Top keywords removed */}
     </div>
   )
 }

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { Trash2, Zap } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import useCollectionStore from '@/stores/collectionStore'
 import useCategoryStore from '@/stores/categoryStore'
@@ -69,32 +70,34 @@ export default function ContentsPage(){
   const [savingLocal, setSavingLocal] = useState(false)
   const saving = (editMut as any).isLoading || savingLocal || false
 
-  const [editForm, setEditForm] = useState({ id: 0, title: '', content: '', category_id: '', keywords: '' })
-  const CONTENT_MAX = 5000
+  const [editForm, setEditForm] = useState({ id: 0, title: '', content: '', category_id: '' })
+  const TITLE_MAX = 90
+  const CONTENT_MAX = 900
 
   if (!selected) return <div><h3>Nội dung</h3><div>Chưa chọn bộ sưu tập</div></div>
 
   return (
-    <div>
-      <h3>Nội dung</h3>
-      <div>Bộ sưu tập đã chọn: <strong>{selected.name}</strong></div>
-      <div style={{marginTop:12, marginBottom:12, display:'flex', gap:8, alignItems:'center'}}>
+    <div style={{padding:12}}>
+      <div style={{maxWidth:1000,marginLeft:'auto',marginRight:'auto',padding:'0 12px',boxSizing:'border-box'}}>
+        <h3 style={{marginTop:0}}>Nội dung</h3>
+        <div>Bộ sưu tập đã chọn: <strong>{selected.name}</strong></div>
+        <div style={{marginTop:12, marginBottom:12, display:'flex', gap:8, alignItems:'center'}}>
         <button onClick={()=>navigate('/contents/new')}>Tạo nội dung</button>
         <input placeholder="Tìm nhanh" value={searchText} onChange={e=>setSearchText(e.target.value)} style={{width:320}} />
       </div>
 
       {isLoading? <div>Loading...</div> : (
         <table style={{width:'100%',borderCollapse:'collapse'}}>
-          <thead><tr><th>ID</th><th>Tiêu đề</th><th>Danh mục</th><th>Từ khóa</th><th>Hành động</th></tr></thead>
+          <thead><tr><th>ID</th><th>Tiêu đề</th><th>Danh mục</th><th>Hành động</th></tr></thead>
           <tbody>
             {data?.map((d:any)=> (
               <tr key={d.id}>
                 <td>{d.id}</td>
                 <td>{d.title}</td>
                 <td>{d.category_id}</td>
-                <td style={{maxWidth:240,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{d.keywords || ''}</td>
+                
                 <td style={{display:'flex',gap:8}}>
-                  <button onClick={()=>{ setShowEdit(d); setEditForm({ id: d.id, title: d.title, content: d.content || '', category_id: d.category_id || '', keywords: d.keywords || '' }) }} disabled={editing}>{editing ? 'Đang...' : 'Sửa'}</button>
+                  <button onClick={()=>{ setShowEdit(d); setEditForm({ id: d.id, title: d.title, content: d.content || '', category_id: d.category_id || '' }) }} disabled={editing}>{editing ? 'Đang...' : 'Sửa'}</button>
                   <button onClick={()=>{ setConfirmTarget(d.id); setConfirmOpen(true); }} disabled={deleting}>{deleting ? 'Đang xóa...' : 'Xóa'}</button>
                 </td>
               </tr>
@@ -113,11 +116,11 @@ export default function ContentsPage(){
         <Modal title="Sửa nội dung" onClose={()=>setShowEdit(null)} width={520} footer={(
           <div style={{display:'flex',justifyContent:'flex-end',gap:8}}>
             <button onClick={()=>setShowEdit(null)} disabled={saving}>Hủy</button>
-            <button disabled={!editForm.title || !editForm.category_id || !editForm.keywords || saving} onClick={async ()=>{
+            <button disabled={!editForm.title || !editForm.category_id || saving} onClick={async ()=>{
               if (saving) return
               setSavingLocal(true)
               try {
-                await editMut.mutateAsync({ id: editForm.id, payload: { collection_id: selected.id, category_id: editForm.category_id, title: editForm.title, content: editForm.content, keywords: editForm.keywords } })
+                await editMut.mutateAsync({ id: editForm.id, payload: { collection_id: selected.id, category_id: editForm.category_id, title: editForm.title, content: editForm.content } })
                 setShowEdit(null)
               } catch (err) {
                 // error handled by mutation onError
@@ -127,23 +130,25 @@ export default function ContentsPage(){
             }}>{saving ? 'Đang lưu...' : 'Lưu'}</button>
           </div>
         )}>
-          <div style={{marginBottom:8}}>
-            <input placeholder="Tiêu đề" value={editForm.title} onChange={e=>setEditForm({...editForm, title: e.target.value})} style={{width:'100%'}} />
-          </div>
-          <div style={{marginBottom:8}}>
-            <select value={editForm.category_id} onChange={e=>setEditForm({...editForm, category_id: e.target.value})} style={{width:'100%'}}>
-              <option value="">-- Chọn danh mục --</option>
-              {categories?.map((c:any)=> <option key={c.id} value={String(c.id)}>{c.name}</option>)}
-            </select>
-          </div>
-          <div style={{marginBottom:8}}>
-            <input placeholder="Từ khóa (phân tách bằng dấu phẩy)" value={editForm.keywords} onChange={e=>setEditForm({...editForm, keywords: e.target.value})} />
+          <div style={{display:'flex',flexDirection:'column',gap:8,marginBottom:8}}>
+            <div>
+              <input placeholder="Tiêu đề" value={editForm.title} maxLength={TITLE_MAX} onChange={e=>setEditForm({...editForm, title: e.target.value.slice(0,TITLE_MAX)})} style={{width:'100%'}} />
+              <div style={{fontSize:12,color:'#666',textAlign:'right'}}>{editForm.title.length}/{TITLE_MAX}</div>
+            </div>
+            <div>
+              <select value={editForm.category_id} onChange={e=>setEditForm({...editForm, category_id: e.target.value})} style={{width:'100%'}}>
+                <option value="">-- Chọn danh mục --</option>
+                {categories?.map((c:any)=> <option key={c.id} value={String(c.id)}>{c.name}</option>)}
+              </select>
+            </div>
           </div>
           <div style={{marginBottom:6}}>
-            <textarea className="nice-textarea" placeholder="Nội dung" value={editForm.content} maxLength={CONTENT_MAX} onChange={e=>setEditForm({...editForm, content: e.target.value})} style={{width:'100%',height:120}} />
+            <textarea className="nice-textarea" placeholder="Nội dung" value={editForm.content} maxLength={CONTENT_MAX} onChange={e=>setEditForm({...editForm, content: e.target.value.slice(0,CONTENT_MAX)})} style={{width:'100%',height:100,resize:'vertical',minWidth:0}} />
             <div style={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:8,marginTop:6}}>
-              <button onClick={()=>setEditForm(f=>({ ...f, content: (f.content || '').replace(/\r?\n+/g,' ').replace(/ {2,}/g,' ').trim() }))}>Dồn thành 1 hàng</button>
-              <div className="textarea-counter">Ký tự: {editForm.content.length}/{CONTENT_MAX}</div>
+              <div style={{fontSize:12,color:'#666'}}>Ký tự: {editForm.content.length}/{CONTENT_MAX}</div>
+              <button onClick={()=>setEditForm(f=>({ ...f, content: (f.content || '').replace(/\r?\n+/g,' ').replace(/ {2,}/g,' ').trim() }))} title="Dồn thành 1 hàng" style={{border:'none',background:'transparent',padding:6,display:'inline-flex',alignItems:'center',justifyContent:'center',cursor:'pointer'}}>
+                <Zap size={16} />
+              </button>
             </div>
           </div>
         </Modal>
@@ -160,6 +165,7 @@ export default function ContentsPage(){
         </Modal>
       )}
 
+      </div>
     </div>
   )
 }

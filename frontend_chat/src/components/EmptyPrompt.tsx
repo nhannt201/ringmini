@@ -1,15 +1,24 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import Logo from './Logo'
 import PromptInput from './PromptInput'
 
 export default function EmptyPrompt({ input, setInput, onSend, loading, maxQuestionLength }:
   { input: string, setInput: (s: string) => void, onSend: () => void, loading: boolean, maxQuestionLength: number }) {
 
-  const examples = [
+  const [examples, setExamples] = useState<string[]>([
     'Vì sao có tên Nhẫn Nhỏ?',
     'Bạn có thể làm gì?',
-    'Ai đã tạo ra bạn?',
-  ]
+  ])
+
+  useEffect(()=>{ (async ()=>{
+    try{
+      const r = await fetch('/api/public/sample_questions')
+      if (r.ok) {
+        const data = await r.json()
+        if (Array.isArray(data) && data.length>0) setExamples(data.map((d:any)=>String(d.question || d)))
+      }
+    }catch(e){}
+  })() }, [])
 
   return (
     <div className="chat-shell empty">

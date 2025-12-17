@@ -52,7 +52,6 @@ export async function ensureTables() {
         category_id INT,
         title VARCHAR(180) NOT NULL,
         content TEXT,
-        keywords TEXT,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (collection_id) REFERENCES collections(id) ON DELETE CASCADE,
         FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE SET NULL
@@ -60,10 +59,11 @@ export async function ensureTables() {
     `);
 
     // ensure keywords column exists for older installations
+    // try to remove keywords column if present (we're deprecating it)
     try {
-      await conn.query('ALTER TABLE contents ADD COLUMN keywords TEXT')
+      await conn.query('ALTER TABLE contents DROP COLUMN keywords')
     } catch (e) {
-      // ignore (column may already exist)
+      // ignore if column does not exist or cannot be dropped
     }
 
     // chat settings table
@@ -142,6 +142,15 @@ export async function ensureTables() {
         source VARCHAR(60) DEFAULT 'public',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         UNIQUE KEY uq_query_hash (query_hash)
+      ) ENGINE=InnoDB;
+    `);
+
+    // sample questions for public prompts
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS sample_questions (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        question TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       ) ENGINE=InnoDB;
     `);
 

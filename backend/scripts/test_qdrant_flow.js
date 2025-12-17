@@ -71,15 +71,15 @@ function sleep(ms){ return new Promise(r=>setTimeout(r,ms)); }
 
     console.log('3) Create many contents (will call Ollama embedding + upsert to Qdrant)');
     const items = [
-      { title: 'Embedding test one', content: 'This content mentions embedding and vector search.', keywords: ['embedding','test'] },
-      { title: 'Embedding test two', content: 'Another embedding example to be found by search.', keywords: ['embedding','example'] },
-      { title: 'Irrelevant doc', content: 'This document does not contain the marker keyword.', keywords: ['other'] },
-      { title: 'Embedding final', content: 'Final document that includes embedding keyword for search tests.', keywords: ['embedding','final'] },
+      { title: 'Embedding test one', content: 'This content mentions embedding and vector search.' },
+      { title: 'Embedding test two', content: 'Another embedding example to be found by search.' },
+      { title: 'Irrelevant doc', content: 'This document does not contain the marker keyword.' },
+      { title: 'Embedding final', content: 'Final document that includes embedding keyword for search tests.' },
     ];
 
     const createdIds = [];
     for (const it of items) {
-      const body = { collection_id: collectionId, category_id: categoryId, title: it.title, content: it.content, keywords: it.keywords };
+      const body = { collection_id: collectionId, category_id: categoryId, title: it.title, content: it.content };
       const res = await post('/contents', body);
       console.log('create content', res.status, res.data);
       if (res.status === 201 && res.data?.id) createdIds.push(res.data.id);

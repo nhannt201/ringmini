@@ -23,4 +23,14 @@ router.delete('/:id', async (req, res) => {
   }
 })
 
+// DELETE all history
+router.delete('/', async (req, res) => {
+  try {
+    await pool.query('DELETE FROM chat_history')
+    res.json({ ok: true })
+  } catch (e:any) {
+    res.status(500).json({ error: 'delete all failed', detail: e?.message || String(e) })
+  }
+})
+
 export default router

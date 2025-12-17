@@ -46,7 +46,7 @@ function req(opts, body) {
     }
 
     console.log('POST /api/contents');
-    const contBody = JSON.stringify({ collection_id: created.id, category_id: catId, title: 'Tiêu đề', content: 'Nội dung test để tạo embedding', keywords: 'test,script' });
+    const contBody = JSON.stringify({ collection_id: created.id, category_id: catId, title: 'Tiêu đề', content: 'Nội dung test để tạo embedding' });
     const cont = await req({ hostname: 'localhost', port: 4000, path: '/api/contents', method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(contBody) } }, contBody);
     console.log('cont', cont.status, cont.body);
 

@@ -9,6 +9,7 @@ export default function Sidebar(){
     {to:'/research',label:'Nghiên cứu'},
     {to:'/chat',label:'Chat'},
     {to:'/history',label:'Lịch sử hỏi'},
+    {to:'/sample-questions',label:'Câu hỏi mẫu'},
     {to:'/settings',label:'Cài đặt'},
     {to:'/stats',label:'Thống kê'},
   ]

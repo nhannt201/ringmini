@@ -18,7 +18,7 @@ router.get('/', async (req, res) => {
   const params: any[] = [];
   if (collectionId) { where.push('collection_id = ?'); params.push(collectionId); }
   if (categoryId) { where.push('category_id = ?'); params.push(categoryId); }
-  if (q) { where.push('(title LIKE ? OR content LIKE ? OR keywords LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`); }
+  if (q) { where.push('(title LIKE ? OR content LIKE ?)'); params.push(`%${q}%`, `%${q}%`); }
   const whereSql = where.length ? ('WHERE ' + where.join(' AND ')) : '';
   const sql = `SELECT * FROM contents ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`;
   params.push(limit, offset);
@@ -38,16 +38,11 @@ function sanitizeInput(s: any){
 
 // POST create content
 router.post('/', async (req, res) => {
-  let { collection_id, category_id, title, content, keywords } = req.body;
+  let { collection_id, category_id, title, content } = req.body;
   // sanitize inputs
   title = sanitizeInput(title);
   content = sanitizeInput(content);
-  if (Array.isArray(keywords)) {
-    keywords = keywords.map((k: any) => sanitizeInput(k)).filter(Boolean);
-  } else {
-    keywords = sanitizeInput(keywords);
-  }
-  if (!collection_id || !category_id || !title || !content || !keywords) return res.status(400).json({ error: 'collection_id, category_id, title, content and keywords required' });
+  if (!collection_id || !category_id || !title || !content) return res.status(400).json({ error: 'collection_id, category_id, title and content required' });
   if (String(title).length > 180) return res.status(400).json({ error: 'title too long' });
   if (content && String(content).length > 5000) return res.status(400).json({ error: 'content too long' });
 
@@ -60,12 +55,7 @@ router.post('/', async (req, res) => {
 
   const conn = await pool.getConnection();
   try {
-    // normalize keywords: accept array or comma-separated string; always store as string
-    let kwText: string = ''
-    if (Array.isArray(keywords)) kwText = keywords.join(',')
-    else kwText = String(keywords || '')
-
-    const [r] = await conn.query('INSERT INTO contents (collection_id, category_id, title, content, keywords) VALUES (?, ?, ?, ?, ?)', [collection_id, category_id || null, title, content || null, kwText])
+    const [r] = await conn.query('INSERT INTO contents (collection_id, category_id, title, content) VALUES (?, ?, ?, ?)', [collection_id, category_id || null, title, content || null])
     // @ts-ignore
     const insertId = (r as any).insertId;
 
@@ -83,9 +73,8 @@ router.post('/', async (req, res) => {
       const vName = chooseVectorName(info, 'vector_text');
       // log for debugging vector name/size issues
       try { console.log('upsert creating point', { qName, vName, id: insertId, vectorLen: Array.isArray(vector) ? vector.length : null }) } catch(e){}
-      // ensure category_id not null in payload; do NOT include title/keywords in payload used for search->summarize input
-      // include title and keywords in payload for consistent schema across create/update
-      const payload = { collection_id, category_id, content_id: insertId, title, keywords: kwText };
+      // ensure category_id not null in payload; include title only in payload for consistent schema across create/update
+      const payload = { collection_id, category_id, content_id: insertId, title };
       // try upsert; if it fails, retry once after a short delay
       try {
         await upsertPoint(qName, { id: insertId, vector, payload }, vName);
@@ -106,17 +95,12 @@ router.post('/', async (req, res) => {
 // PUT update
 router.put('/:id', async (req, res) => {
   const { id } = req.params;
-  let { collection_id, category_id, title, content, keywords } = req.body;
+  let { collection_id, category_id, title, content } = req.body;
   // sanitize
   title = sanitizeInput(title);
   content = sanitizeInput(content);
-  if (Array.isArray(keywords)) {
-    keywords = keywords.map((k: any) => sanitizeInput(k)).filter(Boolean);
-  } else {
-    keywords = sanitizeInput(keywords);
-  }
-  // require title/content/keywords to be present on update as well
-  if (!title || !content || !keywords) return res.status(400).json({ error: 'title, content and keywords required' });
+  // require title/content to be present on update
+  if (!title || !content) return res.status(400).json({ error: 'title and content required' });
   if (title && String(title).length > 180) return res.status(400).json({ error: 'title too long' });
   if (content && String(content).length > 5000) return res.status(400).json({ error: 'content too long' });
   const conn = await pool.getConnection();
@@ -127,11 +111,7 @@ router.put('/:id', async (req, res) => {
     if (!(existingRows as any[]).length) return res.status(404).json({ error: 'not found' });
     // @ts-ignore
     const existing = (existingRows as any[])[0];
-    let kwText: string = ''
-    if (Array.isArray(keywords)) kwText = keywords.join(',')
-    else kwText = String(keywords || '')
-
-    await conn.query('UPDATE contents SET collection_id = ?, category_id = ?, title = ?, content = ?, keywords = ? WHERE id = ?', [collection_id, category_id || null, title, content || null, kwText, id]);
+    await conn.query('UPDATE contents SET collection_id = ?, category_id = ?, title = ?, content = ? WHERE id = ?', [collection_id, category_id || null, title, content || null, id]);
 
     try {
       // validate category exists and belongs to collection
@@ -141,7 +121,7 @@ router.put('/:id', async (req, res) => {
       // @ts-ignore
       if ((catRows2 as any[])[0].collection_id !== Number(collection_id)) return res.status(400).json({ error: 'category does not belong to collection' });
 
-      const textForEmbed = `${title || ''}\n${kwText || ''}\n${content || ''}`;
+      const textForEmbed = `${title || ''}\n${content || ''}`;
       const vector = await embedText(textForEmbed);
       const [cols] = await conn.query('SELECT type FROM collections WHERE id = ?', [collection_id]);
       // @ts-ignore
@@ -150,7 +130,7 @@ router.put('/:id', async (req, res) => {
       const info = await getCollectionInfo(qName);
       const vName = chooseVectorName(info, 'vector_text');
       try { console.log('upsert updating point', { qName, vName, id: Number(id), vectorLen: Array.isArray(vector) ? vector.length : null }) } catch(e){}
-      await upsertPoint(qName, { id: Number(id), vector, payload: { collection_id, category_id, content_id: Number(id), title, keywords: kwText } }, vName);
+      await upsertPoint(qName, { id: Number(id), vector, payload: { collection_id, category_id, content_id: Number(id), title } }, vName);
       // if collection changed, remove old point from previous collection
       if (existing.collection_id && Number(existing.collection_id) !== Number(collection_id)) {
         try {

@@ -47,6 +47,15 @@ export default function HistoryPage(){
                 <option value={25}>25 / trang</option>
                 <option value={50}>50 / trang</option>
               </select>
+              <button style={{marginLeft:12,color:'#c00'}} onClick={async ()=>{
+                if (!confirm('Xóa toàn bộ lịch sử?')) return
+                try{
+                  await api.delete('/chat/history')
+                  setHistory([])
+                  setPage(1)
+                  alert('Đã xóa toàn bộ lịch sử')
+                }catch(e){ alert('Xóa thất bại') }
+              }}>Xóa tất cả</button>
             </div>
           </div>
 

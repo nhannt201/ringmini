@@ -9,6 +9,8 @@ import contents from '@/routes/contents';
 import search from '@/routes/search';
 import chat from '@/routes/chat';
 import publicChat from '@/routes/public_chat';
+import sampleQuestions from '@/routes/sample_questions';
+import publicSampleQuestions from '@/routes/public_sample_questions';
 import admin from '@/routes/admin';
 import chatHistory from '@/routes/chat_history';
 import fetchTitle from '@/routes/fetch_title';
@@ -42,6 +44,8 @@ app.use('/api/public/chat', publicChat);
 app.use('/api/chat/history', chatHistory);
 app.use('/api/fetch-title', fetchTitle);
 app.use('/api/admin', admin);
+app.use('/api/sample_questions', sampleQuestions);
+app.use('/api/public/sample_questions', publicSampleQuestions);
 
 app.get('/', (req, res) => res.send({ name: 'ringmini backend' }));
 

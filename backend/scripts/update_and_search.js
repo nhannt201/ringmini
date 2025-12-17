@@ -10,7 +10,7 @@ async function sleep(ms){ return new Promise(r=>setTimeout(r,ms)) }
   try{
     const contentId = 39
     console.log('Updating content',contentId)
-    const upd = await put(`/contents/${contentId}`, { collection_id:9, category_id:10, title:'Google Search - Tìm kiếm (đã cập nhật)', content:'Nội dung đã được chỉnh sửa để kiểm tra cập nhật vector.', keywords:['tìm kiếm','google'] })
+    const upd = await put(`/contents/${contentId}`, { collection_id:9, category_id:10, title:'Google Search - Tìm kiếm (đã cập nhật)', content:'Nội dung đã được chỉnh sửa để kiểm tra cập nhật vector.' })
     console.log('update',upd)
     await sleep(1500)
     console.log('Search for "tìm kiếm"')

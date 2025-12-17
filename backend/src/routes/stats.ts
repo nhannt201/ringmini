@@ -18,16 +18,7 @@ router.get('/', async (req, res) => {
       FROM collections c ORDER BY c.created_at DESC
     `) as any;
 
-    // gather keywords
-    const [rows] = await conn.query(`SELECT keywords FROM contents WHERE keywords IS NOT NULL AND keywords <> ''`);
-    const freq: Record<string, number> = {};
-    for (const r of (rows as any[])) {
-      const ks = String(r.keywords).split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
-      for (const k of ks) freq[k] = (freq[k] || 0) + 1;
-    }
-    const topKeywords = Object.entries(freq).sort((a,b)=>b[1]-a[1]).slice(0,100).map(([k,v])=>({ keyword:k, count:v }));
-
-    res.json({ totals: totalsRow || {}, collections: collections || [], topKeywords });
+    res.json({ totals: totalsRow || {}, collections: collections || [] });
   } finally {
     conn.release();
   }

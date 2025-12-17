@@ -120,7 +120,6 @@ export default function ResearchPage(){
         ).map((r:any)=> (
           <div key={String(r.id)} style={{borderBottom:'1px solid #eee',padding:8,cursor:'pointer'}} onClick={()=>setSelectedResult(r)}>
             <div><strong>{r.content?.title || r.payload?.title || 'Không có tiêu đề'}</strong> — score: {Math.round((r.score||0)*1000)/1000}</div>
-            <div style={{fontSize:13,color:'#333'}}>Từ khóa: {r.content?.keywords || r.payload?.keywords || ''}</div>
             <div style={{fontSize:13,color:'#333'}}>{r.content?.content ? r.content.content.slice(0,200) : ''}</div>
           </div>
         ))}
@@ -159,7 +158,7 @@ export default function ResearchPage(){
         )}>
           <div style={{marginBottom:8}}><strong>Tiêu đề:</strong> {selectedResult.content?.title || selectedResult.payload?.title || '—'}</div>
           <div style={{marginBottom:8}}><strong>Danh mục:</strong> {selectedResult.category_name || selectedResult.content?.category_name || selectedResult.payload?.category_name || selectedResult.content?.category_id || selectedResult.payload?.category_id || '—'}</div>
-          <div style={{marginBottom:8}}><strong>Từ khóa:</strong> {selectedResult.content?.keywords || selectedResult.payload?.keywords || ''}</div>
+          {/* keywords removed */}
           <div style={{marginTop:8}}><strong>Nội dung:</strong>
             <div style={{marginTop:6,whiteSpace:'pre-wrap',lineHeight:1.5}}>
               {selectedResult.content?.content || selectedResult.payload?.content || selectedResult.payload?.text || '—'}

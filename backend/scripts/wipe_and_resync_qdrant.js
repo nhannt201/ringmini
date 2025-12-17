@@ -81,7 +81,7 @@ async function upsertBatch(collection, points) {
       await createCollection(qName, vectorSize, 'vector_text');
 
       // fetch contents for this collection
-      const [contents] = await conn.query('SELECT id, collection_id, category_id, title, content, keywords FROM contents WHERE collection_id = ?', [col.id]);
+      const [contents] = await conn.query('SELECT id, collection_id, category_id, title, content FROM contents WHERE collection_id = ?', [col.id]);
       console.log('Contents to upsert:', contents.length);
       const batchSize = 25;
       for (let i = 0; i < contents.length; i += batchSize) {
@@ -91,7 +91,7 @@ async function upsertBatch(collection, points) {
           const textForEmbed = String(c.content || '').slice(0, 60000);
           let vector = null;
           try { vector = await embedText(textForEmbed) } catch (e) { console.warn('embed failed for id', c.id, e.message); vector = new Array(vectorSize).fill(0) }
-          const payload = { collection_id: c.collection_id, category_id: c.category_id, content_id: c.id, title: c.title || '', keywords: c.keywords || '' };
+          const payload = { collection_id: c.collection_id, category_id: c.category_id, content_id: c.id, title: c.title || '' };
           points.push({ id: c.id, payload, vectors: { vector_text: vector } });
         }
         await upsertBatch(qName, points);
