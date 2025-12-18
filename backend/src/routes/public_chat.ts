@@ -457,7 +457,7 @@ router.post('/', async (req, res) => {
     // conservative generation options to reduce hallucination
     const genOpts = { max_tokens: 512, top_p: 0.85, top_k: 40, repeat_penalty: 1.1, num_ctx: 2048 };
     // force deterministic generation for public API to avoid hallucinations
-    const genTemperature = 0.9;
+    const genTemperature = 0.75;
 
     if (req.body && req.body.stream) {
       // support long-lived streaming: disable proxy buffering and remove socket timeout

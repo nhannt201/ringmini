@@ -11,7 +11,8 @@ export const DB_NAME = process.env.DB_NAME || 'ringmini';
 
 export const QDRANT_HOST = process.env.QDRANT_HOST || 'http://pi4:6333';
 export const OLLAMA_HOST = process.env.OLLAMA_HOST || 'http://pi4:11434';
-export const CORS_ORIGIN = process.env.CORS_ORIGIN || 'http://localhost:3000';
+// Restrict default CORS to frontend dev server (Vite default 5173). Override with CORS_ORIGIN env in production.
+export const CORS_ORIGIN = process.env.CORS_ORIGIN || 'http://localhost:5173';
 export const SEMANTIC_HOST = process.env.SEMANTIC_HOST || 'http://localhost:8082';
 // public chat cache configuration
 export const PUBLIC_CHAT_CACHE_TTL_SECONDS = process.env.PUBLIC_CHAT_CACHE_TTL_SECONDS ? Number(process.env.PUBLIC_CHAT_CACHE_TTL_SECONDS) : 60 * 60; // default 60 minutes

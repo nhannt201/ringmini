@@ -37,17 +37,11 @@ if (process.env.NODE_ENV !== 'production') {
 // All other /api/* routes require a valid `x-api-key` header or `api_key` query parameter.
 const INTERNAL_KEY = process.env.INTERNAL_API_KEY || process.env.BACKEND_INTERNAL_API_KEY;
 if (!INTERNAL_KEY) {
-  // generate a key and persist locally so operators can retrieve it
-  const gen = crypto.randomBytes(24).toString('hex');
-  process.env.INTERNAL_API_KEY = gen;
-  try {
-    const keyFile = path.join(process.cwd(), '.internal_api_key');
-    fs.writeFileSync(keyFile, gen, { encoding: 'utf8', flag: 'w' });
-    console.warn('No INTERNAL_API_KEY provided — generated key and wrote to', keyFile);
-  } catch (e) {
-    console.warn('No INTERNAL_API_KEY provided — generated key (not written to disk):', gen);
-  }
+  console.error('FATAL: INTERNAL_API_KEY not set. Set INTERNAL_API_KEY or BACKEND_INTERNAL_API_KEY in the environment before starting.');
+  console.error('Refusing to start without a configured INTERNAL_API_KEY to avoid accidental public exposure of internal APIs.');
+  process.exit(1);
 } else {
+  process.env.INTERNAL_API_KEY = INTERNAL_KEY;
   console.log('Using INTERNAL_API_KEY from environment');
 }
 
@@ -62,6 +56,14 @@ app.use((req, res, next) => {
   }
   return next();
 });
+
+// Log effective CORS origin on startup for visibility
+try {
+  const corsDisplay = typeof CORS_ORIGIN === 'string' ? CORS_ORIGIN : JSON.stringify(CORS_ORIGIN);
+  console.log('CORS_ORIGIN is set to:', corsDisplay);
+} catch (e) {
+  console.warn('Unable to log CORS_ORIGIN', e);
+}
 
 app.use('/api/health', health);
 app.use('/api/collections', collections);
