@@ -11,7 +11,7 @@ export default function ResearchPage(){
   const [queryText, setQueryText] = useState('')
   const [results, setResults] = useState<any[]>([])
   const [isSearching, setIsSearching] = useState(false)
-  const [topK, setTopK] = useState<number>(10)
+  const [resultLimit, setResultLimit] = useState<number>(10)
   const [scoreThreshold, setScoreThreshold] = useState<number>(0.05)
   const [selectedResult, setSelectedResult] = useState<any|null>(null)
   const [saved, setSaved] = useState<{id:string, name:string, query:string}[]>([])
@@ -27,7 +27,7 @@ export default function ResearchPage(){
     try{
       const r = await api.get('/chat/settings')
       const d = r.data || {}
-      setTopK(d.top_k || d.topK || 10)
+      setResultLimit(d.result_limit ?? d.top_k ?? d.topK ?? 10)
       setScoreThreshold(d.score_threshold || d.scoreThreshold || 0.05)
     }catch(e){}
   })() }, [])
@@ -54,7 +54,7 @@ export default function ResearchPage(){
     setIsSearching(true)
     try {
       const safeQ = sanitizeInput(q)
-      const body: any = { query: safeQ, limit: topK };
+      const body: any = { query: safeQ, limit: resultLimit };
       // prefer sending collectionType (qdrant collection name) when available
       if (selected?.type) body.collectionType = selected.type
       else body.collectionId = selected.id
@@ -97,8 +97,8 @@ export default function ResearchPage(){
       <div style={{marginTop:12, display:'flex', alignItems:'center', gap:8}}>
         <input placeholder="Nhập truy vấn" value={queryText} onChange={e=>setQueryText(e.target.value)} style={{width:360}} />
         <label style={{display:'flex',alignItems:'center',gap:6}}>
-          Top-K:
-          <select value={topK} onChange={e=>setTopK(Number(e.target.value))}>
+          Giới hạn kết quả:
+          <select value={resultLimit} onChange={e=>setResultLimit(Number(e.target.value))}>
             <option value={5}>5</option>
             <option value={10}>10</option>
             <option value={20}>20</option>

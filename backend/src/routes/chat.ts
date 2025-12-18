@@ -12,14 +12,14 @@ const router = Router();
 // body: { query, collectionId?, collectionType?, categoryId?, topK?, scoreThreshold?, temperature? }
 router.post('/', async (req, res) => {
   const { query, collectionId, collectionType, categoryId } = req.body || {};
-  let { topK, scoreThreshold, temperature } = req.body || {};
+  let { topK, result_limit, scoreThreshold, temperature } = req.body || {};
   if (!query || !String(query || '').trim()) return res.status(400).json({ error: 'query required' });
   try {
     // load settings
     const [sets] = await pool.query('SELECT * FROM chat_settings ORDER BY id DESC LIMIT 1');
     // @ts-ignore
     const setting = (sets as any[])[0] || {};
-    if (!topK) topK = setting.top_k || 5;
+    const resultLimit = Number(result_limit ?? topK ?? setting.result_limit ?? setting.top_k ?? 5);
     if (scoreThreshold === undefined || scoreThreshold === null) scoreThreshold = setting.score_threshold ?? 0.05;
     if (temperature === undefined || temperature === null) temperature = 0;
     const model = setting.model || 'gemma3:270m-it-qat';
@@ -52,7 +52,7 @@ router.post('/', async (req, res) => {
     const info = await getCollectionInfo(qName);
     const vName = chooseVectorName(info, 'vector_text');
     // search qdrant
-    const qres = await searchVectors(qName, vector, Number(topK) || 5, scoreThreshold, vName);
+    const qres = await searchVectors(qName, vector, resultLimit, scoreThreshold, vName);
     const hits = qres?.result || qres?.points || qres?.data || qres || [];
     const normalized: any[] = [];
     for (const h of hits) {
@@ -77,7 +77,7 @@ router.post('/', async (req, res) => {
     let totalChars = 0;
     const CHAR_LIMIT = 9500;
     for (const n of normalized) {
-      if (snippets.length >= topK) break;
+      if (snippets.length >= resultLimit) break;
       const c = contents.find((x:any)=>x.id === n.id);
       const text = (c?.content || n.payload?.text || n.payload?.description || n.payload?.vector_text || '').toString().trim();
       if (!text) continue;
@@ -141,7 +141,7 @@ router.post('/', async (req, res) => {
           model,
           created_at: new Date().toISOString(),
           response: noResultsMsg,
-          used: { snippetsCount: 0, topK: topK, charUsed: 0 },
+          used: { snippetsCount: 0, result_limit: resultLimit, charUsed: 0 },
           rawHits: [],
           snippets: [],
         };
@@ -156,7 +156,7 @@ router.post('/', async (req, res) => {
       res.write(`event: analysis\ndata: ${JSON.stringify({ requestId: String(Date.now()), query: String(query), titles })}\n\n`);
 
       // stream hits incrementally
-      for (const n of normalized.slice(0, Number(topK) || 5)) {
+      for (const n of normalized.slice(0, resultLimit)) {
         const c = contents.find((x:any)=>x.id === n.id) || {};
         const hitSnippet = (c?.content || n.payload?.text || n.payload?.description || '').toString().replace(/\s+/g,' ').slice(0, 300);
         const hit = { id: n.id, score: n.score, title: c?.title || n.payload?.title || null, snippet: hitSnippet };
@@ -252,8 +252,8 @@ router.post('/', async (req, res) => {
         model,
         created_at: new Date().toISOString(),
         response: finalResponse,
-        used: { snippetsCount: snippets.length, topK: topK, charUsed: totalChars },
-        rawHits: normalized.slice(0, topK),
+        used: { snippetsCount: snippets.length, result_limit: resultLimit, charUsed: totalChars },
+        rawHits: normalized.slice(0, resultLimit),
         snippets,
       };
 
@@ -268,7 +268,7 @@ router.post('/', async (req, res) => {
         model,
         created_at: new Date().toISOString(),
         response: noResultsMsg,
-        used: { snippetsCount: 0, topK: topK, charUsed: 0 },
+        used: { snippetsCount: 0, result_limit: resultLimit, charUsed: 0 },
         rawHits: [],
         snippets: [],
       };
@@ -296,8 +296,8 @@ router.post('/', async (req, res) => {
       model,
       created_at: new Date().toISOString(),
       response: finalResponse,
-      used: { snippetsCount: snippets.length, topK: topK, charUsed: totalChars },
-      rawHits: normalized.slice(0, topK),
+      used: { snippetsCount: snippets.length, result_limit: resultLimit, charUsed: totalChars },
+      rawHits: normalized.slice(0, resultLimit),
       snippets,
     };
 

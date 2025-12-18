@@ -32,7 +32,7 @@ router.get('/token', async (req, res) => {
 // Public-safe chat: hides content, score and ids from search hits; only returns titles and assistant text.
 router.post('/', async (req, res) => {
   const { query, collectionId, collectionType, categoryId } = req.body || {};
-  let { topK, scoreThreshold, temperature } = req.body || {};
+  let { topK, result_limit, scoreThreshold, temperature } = req.body || {};
   if (!query || !String(query || '').trim()) return res.status(400).json({ error: 'query required' });
   // require a valid ephemeral token header for public API calls (anti-replay)
   const headerToken = String(req.headers['x-rnm-token'] || '');
@@ -43,7 +43,8 @@ router.post('/', async (req, res) => {
     const [sets] = await pool.query('SELECT * FROM chat_settings ORDER BY id DESC LIMIT 1');
     // @ts-ignore
     const setting = (sets as any[])[0] || {};
-    if (!topK) topK = setting.top_k || 5;
+    // determine numeric result limit (accept both legacy `topK`/`top_k` and new `result_limit`)
+    const resultLimit = Number(result_limit ?? topK ?? setting.result_limit ?? setting.top_k ?? 5);
     if (scoreThreshold === undefined || scoreThreshold === null) scoreThreshold = setting.score_threshold ?? 0.05;
     if (temperature === undefined || temperature === null) temperature = 0;
     const modelPrimary = String(setting.model || 'gemma3:270m-it-qat');
@@ -115,7 +116,7 @@ router.post('/', async (req, res) => {
                   if (!publicAll && qName) {
                     const infoQ = await getCollectionInfo(qName as string);
                     const vNameQ = chooseVectorName(infoQ, 'vector_text');
-                    const qresQ = await searchVectors(qName as string, vector, Number(topK) || 5, scoreThreshold, vNameQ);
+                    const qresQ = await searchVectors(qName as string, vector, resultLimit, scoreThreshold, vNameQ);
                     const hitsQ = qresQ?.result || qresQ?.points || qresQ?.data || qresQ || [];
                     const ids = hitsQ.map((h:any)=>h.id).filter(Boolean);
                     if (ids && ids.length) {
@@ -147,7 +148,7 @@ router.post('/', async (req, res) => {
     if (!publicAll) {
       const info = await getCollectionInfo(qName as string);
       const vName = chooseVectorName(info, 'vector_text');
-      const qres = await searchVectors(qName as string, vector, Number(topK) || 5, scoreThreshold, vName);
+      const qres = await searchVectors(qName as string, vector, resultLimit, scoreThreshold, vName);
       const hits = qres?.result || qres?.points || qres?.data || qres || [];
       for (const h of hits) {
         const id = h.id ?? h.payload?.content_id ?? h.payload?.id;
@@ -163,7 +164,7 @@ router.post('/', async (req, res) => {
           const cType = col.type
           const info = await getCollectionInfo(cType)
           const vName = chooseVectorName(info, 'vector_text')
-          const qres = await searchVectors(cType, vector, Number(topK) || 5, scoreThreshold, vName)
+          const qres = await searchVectors(cType, vector, resultLimit, scoreThreshold, vName)
           const hits = qres?.result || qres?.points || qres?.data || qres || []
           for (const h of hits) {
             const id = h.id ?? h.payload?.content_id ?? h.payload?.id
@@ -175,13 +176,13 @@ router.post('/', async (req, res) => {
           // ignore collection search errors and continue
         }
       }
-      // sort aggregated hits by score (if available) and take topK
+      // sort aggregated hits by score (if available) and take up to resultLimit
       normalized.sort((a,b) => {
         const as = (a.score == null ? Number.MAX_SAFE_INTEGER : a.score)
         const bs = (b.score == null ? Number.MAX_SAFE_INTEGER : b.score)
         return as - bs
       })
-      normalized.splice(Number(topK) || 5)
+      normalized.splice(resultLimit)
     }
 
     // when searching across collections, normalized items include collection_id/collection_type
@@ -226,7 +227,7 @@ router.post('/', async (req, res) => {
     let totalChars = 0;
     const CHAR_LIMIT = 3500;
     for (const n of normalized) {
-      if (snippets.length >= topK) break;
+      if (snippets.length >= resultLimit) break;
       const c = contents.find((x:any)=>x.id === n.id);
       const text = (c?.content || n.payload?.text || n.payload?.description || n.payload?.vector_text || '').toString().trim();
       if (!text) continue;
@@ -264,9 +265,9 @@ router.post('/', async (req, res) => {
     prompt = guard + '\n\n' + prompt;
 
     // conservative generation options to reduce hallucination
-    const genOpts = { max_tokens: 512, top_p: 0.85 };
+    const genOpts = { max_tokens: 512, top_p: 0.85, top_k: 40, repeat_penalty: 1.1, num_ctx: 2048 };
     // force deterministic generation for public API to avoid hallucinations
-    const genTemperature = 0;
+    const genTemperature = 0.1;
 
     if (req.body && req.body.stream) {
       // support long-lived streaming: disable proxy buffering and remove socket timeout
@@ -285,7 +286,7 @@ router.post('/', async (req, res) => {
       });
 
       if (!snippets.length) {
-        const result = { response: noResultsMsg, used: { snippetsCount: 0, topK: topK, charUsed: 0 } };
+        const result = { response: noResultsMsg, used: { snippetsCount: 0, result_limit: resultLimit, charUsed: 0 } };
         res.write(`event: done\ndata: ${JSON.stringify(result)}\n\n`);
         res.end();
         return;
@@ -296,7 +297,7 @@ router.post('/', async (req, res) => {
       res.write(`event: analysis\ndata: ${JSON.stringify({ titles, truncated, used_secondary: usedSecondary })}\n\n`);
 
       // stream hits as titles only (no id/score/snippet)
-      for (const n of normalized.slice(0, Number(topK) || 5)) {
+      for (const n of normalized.slice(0, resultLimit)) {
         const c = contents.find((x:any)=>x.id === n.id) || {};
         const hit = { title: c?.title || n.payload?.title || null };
         res.write(`event: hits\ndata: ${JSON.stringify({ hit })}\n\n`);
@@ -310,7 +311,7 @@ router.post('/', async (req, res) => {
         // Use generation service which handles streaming + fallback
         finalAnswer = await GenSvc.generateWithStream(String(prompt), chosenModel, genTemperature, (chunk) => {
           try { res.write(`event: stream\ndata: ${JSON.stringify({ chunk })}\n\n`); } catch (e) {}
-        });
+        }, genOpts);
       } catch (genErr) {
         try { finalAnswer = await GenSvc.generateWithStream(String(prompt), chosenModel, genTemperature, undefined, genOpts); } catch (e) { finalAnswer = '' }
       }
@@ -318,7 +319,7 @@ router.post('/', async (req, res) => {
       const processedFinal = (typeof finalAnswer === 'string') ? parseStreamedText(finalAnswer) : finalAnswer;
       const finalResponse = extractResponse(processedFinal);
 
-      const result = { response: finalResponse, used: { snippetsCount: snippets.length, topK: topK, charUsed: totalChars, used_secondary: usedSecondary } };
+      const result = { response: finalResponse, used: { snippetsCount: snippets.length, result_limit: resultLimit, charUsed: totalChars, used_secondary: usedSecondary } };
       // store in Redis + Qdrant cache (best-effort)
       try {
         if (redisClient) {
@@ -359,7 +360,7 @@ router.post('/', async (req, res) => {
 
     // non-streaming: return only final response and used metadata (no rawHits or snippets)
     if (!snippets.length) {
-      const result = { response: noResultsMsg, used: { snippetsCount: 0, topK: topK, charUsed: 0 } };
+      const result = { response: noResultsMsg, used: { snippetsCount: 0, result_limit: resultLimit, charUsed: 0 } };
       return res.json(result);
     }
     const answer = await GenSvc.generateWithStream(String(prompt), chosenModel, genTemperature, undefined, genOpts);
@@ -386,7 +387,7 @@ router.post('/', async (req, res) => {
         } catch (qeOuter) {}
       }
     } catch (re) {}
-    const result = { response: finalResponse, used: { snippetsCount: snippets.length, topK: topK, charUsed: totalChars, used_secondary: usedSecondary } };
+    const result = { response: finalResponse, used: { snippetsCount: snippets.length, result_limit: resultLimit, charUsed: totalChars, used_secondary: usedSecondary } };
     res.json(result);
   } catch (e:any) {
     console.error('public chat error', e);

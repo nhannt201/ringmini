@@ -68,18 +68,19 @@ export async function ensureTables() {
       // ignore if column does not exist or cannot be dropped
     }
 
-    // chat settings table
+    // chat settings table (use result_limit instead of top_k for clearer naming)
     await conn.query(`
       CREATE TABLE IF NOT EXISTS chat_settings (
         id INT AUTO_INCREMENT PRIMARY KEY,
         template TEXT,
-        top_k INT DEFAULT 5,
+        result_limit INT DEFAULT 5,
         score_threshold DOUBLE DEFAULT 0.05,
         model VARCHAR(120) DEFAULT 'gemma3:270m-it-qat',
         model_secondary VARCHAR(120) DEFAULT NULL,
         model_switch_threshold INT DEFAULT 5,
         max_question_length INT DEFAULT 500,
         no_results_message TEXT DEFAULT 'Xin lỗi, tôi không thể tìm thấy thông tin liên quan đến yêu cầu của bạn vào lúc này. Vui lòng thử lại sau.',
+        public_primary_collection VARCHAR(180) DEFAULT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       ) ENGINE=InnoDB;
     `);
@@ -89,7 +90,7 @@ export async function ensureTables() {
     if ((rows as any[])[0].c === 0) {
       const defaultTemplate = `Bạn là một trợ lý thông minh. Dựa trên câu hỏi của người dùng và kết quả tìm kiếm, hãy tóm tắt thông tin quan trọng nhất liên quan đến câu hỏi. Câu hỏi: [USER_QUESTION] Kết quả tìm kiếm: [QDRANT_RESULTS]. Hãy trả về tóm tắt ngắn gọn, súc tích, chỉ bao gồm những thông tin liên quan trực tiếp đến câu hỏi, loại bỏ thông tin thừa, và trình bày dưới dạng đoạn văn rõ ràng.`;
       const defaultNoResults = 'Xin lỗi, tôi không thể tìm thấy thông tin liên quan đến yêu cầu của bạn vào lúc này. Vui lòng thử lại sau.';
-      await conn.query('INSERT INTO chat_settings (template, top_k, score_threshold, model, model_secondary, model_switch_threshold, max_question_length, no_results_message) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [defaultTemplate, 5, 0.05, 'gemma3:270m-it-qat', null, 5, 500, defaultNoResults]);
+      await conn.query('INSERT INTO chat_settings (template, result_limit, score_threshold, model, model_secondary, model_switch_threshold, max_question_length, no_results_message, public_primary_collection) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [defaultTemplate, 5, 0.05, 'gemma3:270m-it-qat', null, 5, 500, defaultNoResults, null]);
     }
 
     // ensure existing installations get the new column with default if missing
@@ -110,22 +111,27 @@ export async function ensureTables() {
         await conn.query('ALTER TABLE chat_settings ADD COLUMN model_switch_threshold INT DEFAULT 5');
       } catch (err) {
         // ignore if cannot alter (older mysql) — default will be handled when reading settings
+      try {
+        await conn.query('ALTER TABLE chat_settings ADD COLUMN IF NOT EXISTS no_results_message TEXT DEFAULT NULL');
+      } catch (e) {
+        try {
+          await conn.query('ALTER TABLE chat_settings ADD COLUMN no_results_message TEXT');
+        } catch (err) {
+          // ignore
+        }
       }
-    }
-    try {
-      await conn.query('ALTER TABLE chat_settings ADD COLUMN IF NOT EXISTS max_question_length INT DEFAULT 500');
-    } catch (e) {
+      // ensure result_limit column exists (migration from top_k)
       try {
-        await conn.query('ALTER TABLE chat_settings ADD COLUMN max_question_length INT DEFAULT 500');
-      } catch (err) {}
-    }
-    try {
-      await conn.query('ALTER TABLE chat_settings ADD COLUMN IF NOT EXISTS no_results_message TEXT DEFAULT NULL');
-    } catch (e) {
+        await conn.query('ALTER TABLE chat_settings ADD COLUMN IF NOT EXISTS result_limit INT DEFAULT 5');
+      } catch (e) {
+        try { await conn.query('ALTER TABLE chat_settings ADD COLUMN result_limit INT DEFAULT 5'); } catch (err) {}
+      }
+      // migrate values from legacy top_k if present (best-effort)
       try {
-        await conn.query('ALTER TABLE chat_settings ADD COLUMN no_results_message TEXT');
-      } catch (err) {
-        // ignore
+        await conn.query('UPDATE chat_settings SET result_limit = top_k WHERE (result_limit IS NULL OR result_limit = 0)');
+      } catch (e) {
+        // best-effort migration; ignore failures
+      }
       }
     }
     try {

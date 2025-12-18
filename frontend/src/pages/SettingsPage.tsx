@@ -3,7 +3,7 @@ import api from '@/api'
 
 export default function SettingsPage(){
   const [tpl, setTpl] = useState('')
-  const [topK, setTopK] = useState(5)
+  const [resultLimit, setResultLimit] = useState(5)
   const [score, setScore] = useState(0.05)
   const [model, setModel] = useState('gemma3:270m-it-qat')
   const [modelSecondary, setModelSecondary] = useState('')
@@ -18,7 +18,7 @@ export default function SettingsPage(){
       const r = await api.get('/chat/settings')
       const d = r.data || {}
       setTpl(d.template || '')
-      setTopK(d.top_k || 5)
+      setResultLimit(d.result_limit ?? d.top_k ?? 5)
       setScore(d.score_threshold || d.scoreThreshold || 0.05)
       setModel(d.model || 'gemma3:270m-it-qat')
       setModelSecondary(d.model_secondary || d.modelSecondary || '')
@@ -38,7 +38,7 @@ export default function SettingsPage(){
 
   async function save(){
     try{
-      await api.post('/chat/settings', { template: tpl, top_k: Number(topK), score_threshold: Number(score), model, model_secondary: modelSecondary, model_switch_threshold: Number(modelSwitchThreshold), max_question_length: Number(maxQuestionLength), no_results_message: noResultsMessage, public_primary_collection: publicPrimaryCollection })
+      await api.post('/chat/settings', { template: tpl, result_limit: Number(resultLimit), score_threshold: Number(score), model, model_secondary: modelSecondary, model_switch_threshold: Number(modelSwitchThreshold), max_question_length: Number(maxQuestionLength), no_results_message: noResultsMessage, public_primary_collection: publicPrimaryCollection })
       alert('Saved')
     }catch(e:any){ alert('Save failed: ' + (e?.response?.data?.error || e.message)) }
   }
@@ -59,8 +59,8 @@ export default function SettingsPage(){
         <input type="number" value={modelSwitchThreshold} onChange={e=>setModelSwitchThreshold(Number(e.target.value)||0)} />
       </div>
       <div style={{marginBottom:8}}>
-        <div>Top-K (mặc định)</div>
-        <input type="number" value={topK} onChange={e=>setTopK(Number(e.target.value)||1)} />
+        <div>Giới hạn kết quả (số mục tối đa trả về, mặc định)</div>
+        <input type="number" value={resultLimit} onChange={e=>setResultLimit(Number(e.target.value)||1)} />
       </div>
       <div style={{marginBottom:8}}>
         <div>Ngưỡng tin cậy (mặc định)</div>

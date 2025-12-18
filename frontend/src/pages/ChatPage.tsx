@@ -9,7 +9,7 @@ export default function ChatPage(){
   const [messages, setMessages] = useState<Array<{id?:string, role:'user'|'assistant', text:string, meta?:any}>>([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
-  const [topK, setTopK] = useState(5)
+  const [resultLimit, setResultLimit] = useState(5)
   const [scoreThreshold, setScoreThreshold] = useState(0.05)
   const [maxQuestionLength, setMaxQuestionLength] = useState(500)
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -18,7 +18,7 @@ export default function ChatPage(){
     try{
       const r = await api.get('/chat/settings')
       const d = r.data || {}
-      setTopK(d.top_k || d.topK || 5)
+      setResultLimit(d.result_limit ?? d.top_k ?? d.topK ?? 5)
       setScoreThreshold(d.score_threshold || d.scoreThreshold || 0.05)
       setMaxQuestionLength(d.max_question_length || d.maxQuestionLength || 500)
     }catch(e){}
@@ -51,7 +51,7 @@ export default function ChatPage(){
       return
     }
 
-    const body: any = { query: q, topK, scoreThreshold, stream: true }
+    const body: any = { query: q, result_limit: resultLimit, scoreThreshold, stream: true }
     if (selected?.type) body.collectionType = selected.type
     else body.collectionId = selected?.id
     if (selectedCategory?.id) body.categoryId = selectedCategory.id
@@ -200,7 +200,7 @@ export default function ChatPage(){
       <div style={{display:'flex',gap:12,alignItems:'center',marginBottom:12}}>
         <div>Bộ sưu tập: <strong>{selected?.name||'—'}</strong></div>
         <div>Danh mục: <strong>{selectedCategory?.name||'Tất cả'}</strong></div>
-        <label style={{marginLeft:12}}>Top-K: <input type="number" value={topK} onChange={e=>setTopK(Number(e.target.value)||1)} style={{width:80}}/></label>
+        <label style={{marginLeft:12}}>Giới hạn kết quả: <input type="number" value={resultLimit} onChange={e=>setResultLimit(Number(e.target.value)||1)} style={{width:80}}/></label>
         <label>Ngưỡng tin cậy: <input type="number" step="0.01" value={scoreThreshold} onChange={e=>setScoreThreshold(Number(e.target.value)||0)} style={{width:100}}/></label>
       </div>
 
