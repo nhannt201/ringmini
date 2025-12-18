@@ -1,0 +1,16 @@
+services:
+  ringmini_backend:
+    build: .
+    image: ringmini_backend:latest
+    container_name: ringmini_backend
+    ports:
+      - "8085:4000"
+    restart: unless-stopped
+    env_file:
+      - .env
+    networks:
+      - web
+
+networks:
+  web:
+    external: true

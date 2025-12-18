@@ -2,7 +2,7 @@ import Redis from 'ioredis';
 import { REDIS_HOST } from '@/config';
 
 // export a singleton redis client or null when REDIS_HOST not set
-let redisClient: Redis.Redis | null = null;
+let redisClient: Redis | null = null;
 if (REDIS_HOST) {
 	try {
 		console.log('Redis: creating client for', REDIS_HOST);
