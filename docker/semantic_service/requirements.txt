@@ -1,0 +1,9 @@
+fastapi==0.95.2
+uvicorn[standard]==0.22.0
+numpy==1.26.0
+# SentenceTransformers model
+sentence-transformers==2.2.2
+# PyTorch (CPU) - pinned to a CPU-only wheel where possible
+torch==2.2.2
+# pin huggingface_hub to a version that exposes cached_download used by sentence-transformers
+huggingface_hub==0.13.3

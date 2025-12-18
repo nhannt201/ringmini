@@ -5,10 +5,12 @@ import { embedText } from '@/services/ollama';
 import { createEphemeralToken, validateEphemeralTokenAndConsume } from '@/services/ephemeral_token';
 import { searchVectors, getCollectionInfo, chooseVectorName, upsertPoint, createQdrantCollection } from '@/services/qdrant';
 import redisClient from '@/services/redis_client';
-import {  PUBLIC_CHAT_CACHE_TTL_SECONDS } from '@/config';
+import { PUBLIC_CHAT_CACHE_TTL_SECONDS } from '@/config';
 import { sanitizeForPrompt, parseStreamedText, extractResponse, extractResponseNonStream } from './public_chat_helpers';
 import * as CacheSvc from '@/services/public_chat_cache';
 import * as GenSvc from '@/services/public_chat_gen';
+import SemanticSvc from '@/services/semantic_filter';
+import type ChatSettings from '@/types/chatSettings';
 
 const router = Router();
 
@@ -23,7 +25,7 @@ router.get('/token', async (req, res) => {
     const session = headerSession || crypto.randomBytes(12).toString('hex');
     const token = await createEphemeralToken(session, 15_000, 5, 60_000, fingerprint);
     res.json({ token, session });
-  } catch (e:any) {
+  } catch (e: any) {
     res.status(500).json({ error: 'token creation failed' });
   }
 });
@@ -32,7 +34,7 @@ router.get('/token', async (req, res) => {
 // Public-safe chat: hides content, score and ids from search hits; only returns titles and assistant text.
 router.post('/', async (req, res) => {
   const { query, collectionId, collectionType, categoryId } = req.body || {};
-  let { topK, result_limit, scoreThreshold, temperature } = req.body || {};
+  let { result_limit, scoreThreshold, temperature } = req.body || {};
   if (!query || !String(query || '').trim()) return res.status(400).json({ error: 'query required' });
   // require a valid ephemeral token header for public API calls (anti-replay)
   const headerToken = String(req.headers['x-rnm-token'] || '');
@@ -42,15 +44,15 @@ router.post('/', async (req, res) => {
   try {
     const [sets] = await pool.query('SELECT * FROM chat_settings ORDER BY id DESC LIMIT 1');
     // @ts-ignore
-    const setting = (sets as any[])[0] || {};
+    const setting = ((sets as any[])[0] || {}) as ChatSettings;
     // determine numeric result limit (accept both legacy `topK`/`top_k` and new `result_limit`)
-    const resultLimit = Number(result_limit ?? topK ?? setting.result_limit ?? setting.top_k ?? 5);
+    const resultLimit = Number(result_limit ?? setting.result_limit  ?? 5);
     if (scoreThreshold === undefined || scoreThreshold === null) scoreThreshold = setting.score_threshold ?? 0.05;
     if (temperature === undefined || temperature === null) temperature = 0;
     const modelPrimary = String(setting.model || 'gemma3:270m-it-qat');
-    const modelSecondary = String(setting.model_secondary || setting.modelSecondary || setting.model_two || '');
-    const modelSwitchThreshold = Number(setting.model_switch_threshold ?? setting.modelSwitchThreshold ?? 5);
-    const maxQuestionLength = Number(setting.max_question_length ?? setting.maxQuestionLength ?? 500);
+    const modelSecondary = String(setting.model_secondary || '');
+    const modelSwitchThreshold = Number(setting.model_switch_threshold ?? 5);
+    const maxQuestionLength = Number(setting.max_question_length ?? 500);
 
     // server-side truncate to prevent overly long queries from being processed or leaked
     let userQuery = String(query || '');
@@ -71,7 +73,7 @@ router.post('/', async (req, res) => {
 
     // determine qdrant collection name or multi-collection search
     let qName: string | null = null;
-    const publicPrimary = setting.public_primary_collection || setting.publicPrimaryCollection || null;
+    const publicPrimary = setting.public_primary_collection || null;
     // whether public search should query all collections
     const publicAll = publicPrimary && String(publicPrimary).toLowerCase() === 'all';
     if (collectionType) qName = String(collectionType);
@@ -118,13 +120,13 @@ router.post('/', async (req, res) => {
                     const vNameQ = chooseVectorName(infoQ, 'vector_text');
                     const qresQ = await searchVectors(qName as string, vector, resultLimit, scoreThreshold, vNameQ);
                     const hitsQ = qresQ?.result || qresQ?.points || qresQ?.data || qresQ || [];
-                    const ids = hitsQ.map((h:any)=>h.id).filter(Boolean);
+                    const ids = hitsQ.map((h: any) => h.id).filter(Boolean);
                     if (ids && ids.length) {
-                      const [rows] = await pool.query(`SELECT id, title FROM contents WHERE id IN (${ids.map(()=>'?').join(',')})`, ids);
+                      const [rows] = await pool.query(`SELECT id, title FROM contents WHERE id IN (${ids.map(() => '?').join(',')})`, ids);
                       // @ts-ignore
                       titles = (rows as any[]).map(r => ({ title: r.title }));
                     } else {
-                      titles = hitsQ.map((h:any)=>({ title: h.payload?.title || null }));
+                      titles = hitsQ.map((h: any) => ({ title: h.payload?.title || null }));
                     }
                   }
                 } catch (e) { titles = []; }
@@ -132,7 +134,7 @@ router.post('/', async (req, res) => {
                 return;
               } else {
                 // delete stale qdrant point
-                try { await CacheSvc.deleteStalePoint(cacheCollection, cacheId); } catch (e) {}
+                try { await CacheSvc.deleteStalePoint(cacheCollection, cacheId); } catch (e) { }
               }
             }
           }
@@ -177,7 +179,7 @@ router.post('/', async (req, res) => {
         }
       }
       // sort aggregated hits by score (if available) and take up to resultLimit
-      normalized.sort((a,b) => {
+      normalized.sort((a, b) => {
         const as = (a.score == null ? Number.MAX_SAFE_INTEGER : a.score)
         const bs = (b.score == null ? Number.MAX_SAFE_INTEGER : b.score)
         return as - bs
@@ -196,31 +198,151 @@ router.post('/', async (req, res) => {
         if (n.id) byCollection[cid].push(n.id)
       }
       const allContents: any[] = []
+      // helper: dedupe texts, call semantic service in batches, return filtered rows
+      async function filterRowsBySemantic(rowsArr: any[]): Promise<any[]> {
+        if (!rowsArr || rowsArr.length === 0) return [];
+        // First pass: compare user question -> stored question/title/content
+        const questionTexts: string[] = rowsArr.map(r => String((r?.question || r?.title || r?.content || '')).replace(/\s+/g, ' ').slice(0,2000).trim());
+        const questionToIndices = new Map<string, number[]>();
+        for (let i = 0; i < questionTexts.length; i++) {
+          const t = questionTexts[i]; if (!t) continue;
+          if (!questionToIndices.has(t)) questionToIndices.set(t, []);
+          questionToIndices.get(t)!.push(i);
+        }
+        const uniqueQuestions = Array.from(questionToIndices.keys());
+        if (!uniqueQuestions.length) return rowsArr;
+
+        const batchSize = Number(setting.semantic_batch_size ?? setting.semanticBatchSize ?? 64);
+        const questionThreshold = Number(setting.semantic_threshold ?? setting.semanticThreshold ?? 0.35);
+        // map question text -> best score
+        const questionToScore = new Map<string, number>();
+
+        for (let start = 0; start < uniqueQuestions.length; start += batchSize) {
+          const batch = uniqueQuestions.slice(start, start + batchSize);
+          try {
+            const startBatch = Date.now();
+            const sf = await SemanticSvc.filterBySemanticService(String(safeUserQuery), batch, questionThreshold);
+            const durBatch = Date.now() - startBatch;
+            if (!sf) {
+              try { console.warn('semantic question-batch no-response', { batchSize: batch.length, duration_ms: durBatch }); } catch (e) {}
+            } else {
+              try { console.debug('semantic question-batch result', { batchSize: batch.length, duration_ms: durBatch, matches: (sf.matches || []).filter(Boolean).length }); } catch (e) {}
+              if (Array.isArray(sf.similarities)) {
+                for (let j = 0; j < batch.length; j++) {
+                  const t = batch[j]; const sc = Number(sf.similarities[j] ?? 0);
+                  const prev = questionToScore.get(t) ?? -Infinity; if (sc > prev) questionToScore.set(t, sc);
+                }
+              }
+            }
+          } catch (e) {
+            // ignore
+          }
+          if (uniqueQuestions.length > batchSize) await new Promise(r => setTimeout(r, 25));
+        }
+
+        const matchedQuestionTexts = Array.from(questionToScore.entries()).filter(([t, s]) => s >= questionThreshold).map(([t]) => t);
+        if (matchedQuestionTexts.length === 0) return [];
+
+        // collect rows that passed question filter
+        const questionPassedIndices = new Set<number>();
+        for (const qt of matchedQuestionTexts) {
+          const idxs = questionToIndices.get(qt) || [];
+          for (const i of idxs) questionPassedIndices.add(i);
+        }
+        const questionPassedRows = Array.from(questionPassedIndices).map(i => rowsArr[i]);
+
+        // second pass (optional): require content to also match
+        const requireContent = Boolean(Number(setting.semantic_require_content_match ?? setting.semanticRequireContentMatch ?? 0));
+        const contentThreshold = Number(setting.semantic_content_threshold ?? setting.semanticContentThreshold ?? questionThreshold);
+        if (!requireContent) {
+          return questionPassedRows;
+        }
+
+        // build content texts mapping (from original rows indices)
+        const contentToIndices = new Map<string, number[]>();
+        for (const i of Array.from(questionPassedIndices)) {
+          const r = rowsArr[i];
+          const txt = String((r?.content || r?.title || r?.question || '')).replace(/\s+/g, ' ').slice(0,2000).trim();
+          if (!txt) continue;
+          if (!contentToIndices.has(txt)) contentToIndices.set(txt, []);
+          contentToIndices.get(txt)!.push(i);
+        }
+        const uniqueContents = Array.from(contentToIndices.keys());
+        if (!uniqueContents.length) return [];
+
+        const contentToScore = new Map<string, number>();
+        for (let start = 0; start < uniqueContents.length; start += batchSize) {
+          const batch = uniqueContents.slice(start, start + batchSize);
+          try {
+            const startBatch = Date.now();
+            const sf = await SemanticSvc.filterBySemanticService(String(safeUserQuery), batch, contentThreshold);
+            const durBatch = Date.now() - startBatch;
+            if (!sf) {
+              try { console.warn('semantic content-batch no-response', { batchSize: batch.length, duration_ms: durBatch }); } catch (e) {}
+            } else {
+              try { console.debug('semantic content-batch result', { batchSize: batch.length, duration_ms: durBatch, matches: (sf.matches || []).filter(Boolean).length }); } catch (e) {}
+              if (Array.isArray(sf.similarities)) {
+                for (let j = 0; j < batch.length; j++) {
+                  const t = batch[j]; const sc = Number(sf.similarities[j] ?? 0);
+                  const prev = contentToScore.get(t) ?? -Infinity; if (sc > prev) contentToScore.set(t, sc);
+                }
+              }
+            }
+          } catch (e) {}
+          if (uniqueContents.length > batchSize) await new Promise(r => setTimeout(r, 25));
+        }
+
+        const matchedContentTexts = Array.from(contentToScore.entries()).filter(([t, s]) => s >= contentThreshold).map(([t]) => t);
+        if (matchedContentTexts.length === 0) return [];
+
+        const out: any[] = [];
+        for (const [txt, indices] of contentToIndices.entries()) {
+          if (matchedContentTexts.includes(txt)) {
+            for (const idx of indices) out.push(rowsArr[idx]);
+          }
+        }
+        return out;
+      }
+
       for (const key of Object.keys(byCollection)) {
         const ids = byCollection[key]
         if (!ids.length) continue
         if (key === 'default') {
           // single-collection case: find by id only
           const params: any[] = [...ids]
-          let whereClause = `c.id IN (${ids.map(()=>'?').join(',')})`
+          let whereClause = `c.id IN (${ids.map(() => '?').join(',')})`
           if (categoryId) { whereClause += ' AND c.category_id = ?'; params.push(categoryId); }
           const [rows] = await pool.query(`SELECT c.*, cat.name AS category_name FROM contents c LEFT JOIN categories cat ON c.category_id = cat.id WHERE ${whereClause}`, params);
           // @ts-ignore
-          allContents.push(...(rows as any[]))
+          const rowsArr = (rows as any[])
+          try {
+            const filtered = await filterRowsBySemantic(rowsArr);
+            allContents.push(...filtered);
+          } catch (e) {
+            allContents.push(...rowsArr)
+          }
         } else {
           // collection-specific: key is collection_id
           const collectionIdNum = Number(key)
           const params: any[] = [collectionIdNum, ...ids]
-          const placeholders = ids.map(()=>'?').join(',')
+          const placeholders = ids.map(() => '?').join(',')
           let sql = `SELECT c.*, cat.name AS category_name FROM contents c LEFT JOIN categories cat ON c.category_id = cat.id WHERE c.collection_id = ? AND c.id IN (${placeholders})`
           if (categoryId) { sql += ' AND c.category_id = ?'; params.push(categoryId); }
           const [rows] = await pool.query(sql, params)
           // @ts-ignore
-          allContents.push(...(rows as any[]))
+          const rowsArr = (rows as any[])
+          try {
+            const filtered = await filterRowsBySemantic(rowsArr);
+            allContents.push(...filtered);
+          } catch (e) {
+            allContents.push(...rowsArr)
+          }
         }
       }
       contents = allContents
     }
+
+
 
     // build snippets for model input (server-side only) but do not expose them to client
     const snippets: string[] = [];
@@ -228,10 +350,10 @@ router.post('/', async (req, res) => {
     const CHAR_LIMIT = 3500;
     for (const n of normalized) {
       if (snippets.length >= resultLimit) break;
-      const c = contents.find((x:any)=>x.id === n.id);
+      const c = contents.find((x: any) => x.id === n.id);
       const text = (c?.content || n.payload?.text || n.payload?.description || n.payload?.vector_text || '').toString().trim();
       if (!text) continue;
-      const trimmed = text.replace(/\s+/g,' ').slice(0, CHAR_LIMIT);
+      const trimmed = text.replace(/\s+/g, ' ').slice(0, CHAR_LIMIT);
       if (totalChars + trimmed.length > CHAR_LIMIT) {
         const remaining = CHAR_LIMIT - totalChars;
         if (remaining > 0) {
@@ -245,7 +367,7 @@ router.post('/', async (req, res) => {
     }
 
     const searchCombined = snippets.map(s => String(s).trim()).filter(Boolean).map(s => `- ${s}`).join('\n');
-    const noResultsMsg = (setting.no_results_message || setting.noResultsMessage || 'Xin lỗi, tôi không thể tìm thấy thông tin liên quan đến yêu cầu của bạn vào lúc này. Vui lòng thử lại sau.');
+    const noResultsMsg = (setting.no_results_message || 'Xin lỗi, tôi không thể tìm thấy thông tin liên quan đến yêu cầu của bạn vào lúc này. Vui lòng thử lại sau.');
 
     let template = String(setting.template || `Bạn chính là Nhẫn. Hãy tóm tắt hoặc viết lại đoạn văn sau còn 2 đến 4 câu, chỉ giữ lại các ý chính liên quan trực tiếp đến câu hỏi "[USER_QUESTIONS]":\n[QDRANT_RESULTS]\n\nLưu ý, giữ lại đại từ nhân xưng nếu có trong đoạn văn, không hỏi lại người dùng, trả lời đúng trọng tâm câu hỏi, bỏ thông tin thừa.`);
     const normalizedTemplate = template.replace(/\[USER_QUESTIONS\]/g, '[USER_QUESTIONS]').replace(/\[QDRANT_RESULTS\]/g, '[QDRANT_RESULTS]');
@@ -260,7 +382,7 @@ router.post('/', async (req, res) => {
         chosenModel = modelSecondary;
         usedSecondary = true;
       }
-    } catch (e) {}
+    } catch (e) { }
     const guard = 'QUY TẮC: Bạn đóng vai "Nhẫn" và luôn trả lời bằng ngôi thứ nhất sử dụng đại từ "tôi". KHÔNG bao giờ dùng các từ hoặc cụm như "Người dùng", "the user", "họ" hoặc các tham chiếu bên ngoài khác. Trả lời ngắn gọn, trực tiếp và tập trung vào thông tin liên quan. KHÔNG hỏi lại người dùng.';
     prompt = guard + '\n\n' + prompt;
 
@@ -271,9 +393,9 @@ router.post('/', async (req, res) => {
 
     if (req.body && req.body.stream) {
       // support long-lived streaming: disable proxy buffering and remove socket timeout
-      try { res.setHeader('X-Accel-Buffering', 'no'); } catch (e) {}
-      try { req.socket?.setTimeout(0); } catch (e) {}
-      try { (res as any).socket?.setTimeout(0); } catch (e) {}
+      try { res.setHeader('X-Accel-Buffering', 'no'); } catch (e) { }
+      try { req.socket?.setTimeout(0); } catch (e) { }
+      try { (res as any).socket?.setTimeout(0); } catch (e) { }
       res.setHeader('Content-Type', 'text/event-stream');
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('Connection', 'keep-alive');
@@ -282,7 +404,7 @@ router.post('/', async (req, res) => {
       // if client disconnects, ensure we destroy any upstream stream to free resources
       let upstreamStream: any = null;
       req.on('close', () => {
-        try { upstreamStream?.destroy?.(); } catch (e) {}
+        try { upstreamStream?.destroy?.(); } catch (e) { }
       });
 
       if (!snippets.length) {
@@ -293,15 +415,15 @@ router.post('/', async (req, res) => {
       }
 
       // send analysis event with titles ONLY (no ids, no query/requestId)
-      const titles = (contents || []).map((c:any)=>({ title: c.title }));
+      const titles = (contents || []).map((c: any) => ({ title: c.title }));
       res.write(`event: analysis\ndata: ${JSON.stringify({ titles, truncated, used_secondary: usedSecondary })}\n\n`);
 
       // stream hits as titles only (no id/score/snippet)
       for (const n of normalized.slice(0, resultLimit)) {
-        const c = contents.find((x:any)=>x.id === n.id) || {};
+        const c = contents.find((x: any) => x.id === n.id) || {};
         const hit = { title: c?.title || n.payload?.title || null };
         res.write(`event: hits\ndata: ${JSON.stringify({ hit })}\n\n`);
-        try { await new Promise(r=>setTimeout(r,20)); } catch {}
+        try { await new Promise(r => setTimeout(r, 20)); } catch { }
       }
 
       res.write(`event: summarizing\ndata: ${JSON.stringify({ status: 'summarizing' })}\n\n`);
@@ -310,7 +432,7 @@ router.post('/', async (req, res) => {
       try {
         // Use generation service which handles streaming + fallback
         finalAnswer = await GenSvc.generateWithStream(String(prompt), chosenModel, genTemperature, (chunk) => {
-          try { res.write(`event: stream\ndata: ${JSON.stringify({ chunk })}\n\n`); } catch (e) {}
+          try { res.write(`event: stream\ndata: ${JSON.stringify({ chunk })}\n\n`); } catch (e) { }
         }, genOpts);
       } catch (genErr) {
         try { finalAnswer = await GenSvc.generateWithStream(String(prompt), chosenModel, genTemperature, undefined, genOpts); } catch (e) { finalAnswer = '' }
@@ -326,29 +448,29 @@ router.post('/', async (req, res) => {
           const cacheId = crypto.randomUUID();
           // cache TTL (configurable)
           await redisClient.set(`public:cache:${cacheId}`, String(finalResponse || ''), 'EX', Number(PUBLIC_CHAT_CACHE_TTL_SECONDS) || 60 * 60);
+          try {
+            const cacheCollection = 'public_chat_cache';
+            // ensure collection exists (best-effort) with detected vector size
+            try { await createQdrantCollection(cacheCollection, Array.isArray(vector) ? vector.length : 768, 'vector_text'); } catch (e) { /* ignore create errors */ }
+            // upsert into qdrant cache collection so semantic lookup can find this response for similar queries
             try {
-              const cacheCollection = 'public_chat_cache';
-              // ensure collection exists (best-effort) with detected vector size
-              try { await createQdrantCollection(cacheCollection, Array.isArray(vector) ? vector.length : 768, 'vector_text'); } catch (e) { /* ignore create errors */ }
-              // upsert into qdrant cache collection so semantic lookup can find this response for similar queries
+              const up = await upsertPoint(cacheCollection, { id: cacheId, vector, payload: { cache_id: cacheId, question: String(safeUserQuery).slice(0, 500) } }, 'vector_text');
+              try { console.debug('qdrant cache upsert ok', { cacheCollection, cacheId, up: up?.data || up }); } catch (e) { }
+              // quick verification search (best-effort)
               try {
-                const up = await upsertPoint(cacheCollection, { id: cacheId, vector, payload: { cache_id: cacheId, question: String(safeUserQuery).slice(0, 500) } }, 'vector_text');
-                try { console.debug('qdrant cache upsert ok', { cacheCollection, cacheId, up: up?.data || up }); } catch (e) {}
-                // quick verification search (best-effort)
-                  try {
-                    const vInfo = await getCollectionInfo(cacheCollection);
-                    const vName = chooseVectorName(vInfo, 'vector_text');
-                    const verify = await searchVectors(cacheCollection, vector, 1, 0, vName);
-                    try { console.debug('qdrant cache verify', { cacheCollection, cacheId, verifyCount: (verify?.result || verify?.points || []).length }); } catch (e) {}
-                  } catch (ve) {
-                    try { console.warn('qdrant cache verify failed', { cacheCollection, cacheId, err: (ve as any)?.response?.data || (ve as any)?.message || ve }); } catch (e) {}
-                  }
-              } catch (qe) {
-                try { console.error('qdrant cache upsert failed', { cacheCollection, cacheId, err: (qe as any)?.response?.data || (qe as any)?.message || qe }); } catch (e) {}
+                const vInfo = await getCollectionInfo(cacheCollection);
+                const vName = chooseVectorName(vInfo, 'vector_text');
+                const verify = await searchVectors(cacheCollection, vector, 1, 0, vName);
+                try { console.debug('qdrant cache verify', { cacheCollection, cacheId, verifyCount: (verify?.result || verify?.points || []).length }); } catch (e) { }
+              } catch (ve) {
+                try { console.warn('qdrant cache verify failed', { cacheCollection, cacheId, err: (ve as any)?.response?.data || (ve as any)?.message || ve }); } catch (e) { }
               }
-            } catch (qeOuter) {
-              // ignore qdrant cache upsert errors
+            } catch (qe) {
+              try { console.error('qdrant cache upsert failed', { cacheCollection, cacheId, err: (qe as any)?.response?.data || (qe as any)?.message || qe }); } catch (e) { }
             }
+          } catch (qeOuter) {
+            // ignore qdrant cache upsert errors
+          }
         }
       } catch (re) {
         // ignore redis errors
@@ -368,28 +490,28 @@ router.post('/', async (req, res) => {
     // store in Redis + Qdrant cache (best-effort)
     try {
       if (redisClient) {
-      const cacheId = crypto.randomUUID();
-      // cache TTL (configurable)
-      await redisClient.set(`public:cache:${cacheId}`, String(finalResponse || ''), 'EX', Number(PUBLIC_CHAT_CACHE_TTL_SECONDS) || 60 * 60);
+        const cacheId = crypto.randomUUID();
+        // cache TTL (configurable)
+        await redisClient.set(`public:cache:${cacheId}`, String(finalResponse || ''), 'EX', Number(PUBLIC_CHAT_CACHE_TTL_SECONDS) || 60 * 60);
         try {
           const cacheCollection = 'public_chat_cache';
-          try { await createQdrantCollection(cacheCollection, Array.isArray(vector) ? vector.length : 768, 'vector_text'); } catch (e) {}
+          try { await createQdrantCollection(cacheCollection, Array.isArray(vector) ? vector.length : 768, 'vector_text'); } catch (e) { }
           try {
             const up = await upsertPoint(cacheCollection, { id: cacheId, vector, payload: { cache_id: cacheId, question: String(safeUserQuery).slice(0, 500) } }, 'vector_text');
-            try { console.debug('qdrant cache upsert ok', { cacheCollection, cacheId, up: up?.data || up }); } catch (e) {}
+            try { console.debug('qdrant cache upsert ok', { cacheCollection, cacheId, up: up?.data || up }); } catch (e) { }
             try {
               const vInfo = await getCollectionInfo(cacheCollection);
               const vName = chooseVectorName(vInfo, 'vector_text');
               const verify = await searchVectors(cacheCollection, vector, 1, 0, vName);
-              try { console.debug('qdrant cache verify', { cacheCollection, cacheId, verifyCount: (verify?.result || verify?.points || []).length }); } catch (e) {}
-            } catch (ve) { try { console.warn('qdrant cache verify failed', { cacheCollection, cacheId, err: (ve as any)?.response?.data || (ve as any)?.message || ve }); } catch (e) {} }
-          } catch (qe) { try { console.error('qdrant cache upsert failed', { cacheCollection, cacheId, err: (qe as any)?.response?.data || (qe as any)?.message || qe }); } catch (e) {} }
-        } catch (qeOuter) {}
+              try { console.debug('qdrant cache verify', { cacheCollection, cacheId, verifyCount: (verify?.result || verify?.points || []).length }); } catch (e) { }
+            } catch (ve) { try { console.warn('qdrant cache verify failed', { cacheCollection, cacheId, err: (ve as any)?.response?.data || (ve as any)?.message || ve }); } catch (e) { } }
+          } catch (qe) { try { console.error('qdrant cache upsert failed', { cacheCollection, cacheId, err: (qe as any)?.response?.data || (qe as any)?.message || qe }); } catch (e) { } }
+        } catch (qeOuter) { }
       }
-    } catch (re) {}
+    } catch (re) { }
     const result = { response: finalResponse, used: { snippetsCount: snippets.length, result_limit: resultLimit, charUsed: totalChars, used_secondary: usedSecondary } };
     res.json(result);
-  } catch (e:any) {
+  } catch (e: any) {
     console.error('public chat error', e);
     res.status(500).json({ error: 'chat failed', detail: e?.message || String(e) });
   }
@@ -403,7 +525,7 @@ router.post('/cancel', async (req, res) => {
   try {
     // currently no global registry of upstream streams; this endpoint is best-effort and returns OK.
     res.json({ ok: true });
-  } catch (e:any) {
+  } catch (e: any) {
     res.status(500).json({ ok: false });
   }
 });

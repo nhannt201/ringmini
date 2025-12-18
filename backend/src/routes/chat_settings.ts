@@ -11,13 +11,17 @@ router.get('/', async (req, res) => {
   if (row.no_results_message === undefined && row.noResultsMessage !== undefined) row.no_results_message = row.noResultsMessage;
   if (row.model_secondary === undefined && row.modelSecondary !== undefined) row.model_secondary = row.modelSecondary;
   if (row.model_switch_threshold === undefined && row.modelSwitchThreshold !== undefined) row.model_switch_threshold = row.modelSwitchThreshold;
+  if (row.semantic_threshold === undefined && row.semanticThreshold !== undefined) row.semantic_threshold = row.semanticThreshold;
+  if (row.semantic_batch_size === undefined && row.semanticBatchSize !== undefined) row.semantic_batch_size = row.semanticBatchSize;
+  if (row.semantic_content_threshold === undefined && row.semanticContentThreshold !== undefined) row.semantic_content_threshold = row.semanticContentThreshold;
+  if (row.semantic_require_content_match === undefined && row.semanticRequireContentMatch !== undefined) row.semantic_require_content_match = row.semanticRequireContentMatch;
   // migration support: prefer result_limit but fall back to legacy top_k
   if (row.result_limit === undefined && row.top_k !== undefined) row.result_limit = row.top_k;
   res.json(row);
 });
 
 router.post('/', async (req, res) => {
-  const { template, result_limit, top_k, score_threshold, model, model_secondary, model_switch_threshold, max_question_length, no_results_message, public_primary_collection } = req.body || {};
+  const { template, result_limit, top_k, score_threshold, semantic_threshold, semantic_content_threshold, semantic_batch_size, semantic_require_content_match, model, model_secondary, model_switch_threshold, max_question_length, no_results_message, public_primary_collection } = req.body || {};
   let tpl = template;
   // if template omitted, try to preserve existing template value
   if (!tpl) {
@@ -36,10 +40,10 @@ router.post('/', async (req, res) => {
     const [rows] = await pool.query('SELECT id FROM chat_settings ORDER BY id DESC LIMIT 1') as any;
     const existing = (rows as any[])[0];
       if (existing && existing.id) {
-      await pool.query('UPDATE chat_settings SET template = ?, result_limit = ?, score_threshold = ?, model = ?, model_secondary = ?, model_switch_threshold = ?, max_question_length = ?, no_results_message = ?, public_primary_collection = ? WHERE id = ?', [tpl, Number(result_limit ?? top_k) || 5, Number(score_threshold)||0.05, model || 'gemma3:270m-it-qat', model_secondary || null, Number(model_switch_threshold) || 5, Number(max_question_length) || 500, no_results_message || null, public_primary_collection || null, existing.id]);
+      await pool.query('UPDATE chat_settings SET template = ?, result_limit = ?, score_threshold = ?, semantic_threshold = ?, semantic_content_threshold = ?, semantic_batch_size = ?, semantic_require_content_match = ?, model = ?, model_secondary = ?, model_switch_threshold = ?, max_question_length = ?, no_results_message = ?, public_primary_collection = ? WHERE id = ?', [tpl, Number(result_limit ?? top_k) || 5, Number(score_threshold)||0.05, Number(semantic_threshold) ?? 0.35, Number(semantic_content_threshold) ?? (Number(semantic_threshold) ?? 0.35), Number(semantic_batch_size) ?? 64, semantic_require_content_match ? 1 : 0, model || 'gemma3:270m-it-qat', model_secondary || null, Number(model_switch_threshold) || 5, Number(max_question_length) || 500, no_results_message || null, public_primary_collection || null, existing.id]);
       try { const [r2] = await pool.query('SELECT * FROM chat_settings ORDER BY id DESC LIMIT 1') as any; console.debug('chat_settings after update:', (r2 as any[])[0]); } catch (e) {}
     } else {
-      await pool.query('INSERT INTO chat_settings (template, result_limit, score_threshold, model, model_secondary, model_switch_threshold, max_question_length, no_results_message, public_primary_collection) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [tpl, Number(result_limit ?? top_k)||5, Number(score_threshold)||0.05, model || 'gemma3:270m-it-qat', model_secondary || null, Number(model_switch_threshold) || 5, Number(max_question_length) || 500, no_results_message || null, public_primary_collection || null]);
+      await pool.query('INSERT INTO chat_settings (template, result_limit, score_threshold, semantic_threshold, semantic_content_threshold, semantic_batch_size, semantic_require_content_match, model, model_secondary, model_switch_threshold, max_question_length, no_results_message, public_primary_collection) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [tpl, Number(result_limit ?? top_k)||5, Number(score_threshold)||0.05, Number(semantic_threshold) ?? 0.35, Number(semantic_content_threshold) ?? (Number(semantic_threshold) ?? 0.35), Number(semantic_batch_size) ?? 64, semantic_require_content_match ? 1 : 0, model || 'gemma3:270m-it-qat', model_secondary || null, Number(model_switch_threshold) || 5, Number(max_question_length) || 500, no_results_message || null, public_primary_collection || null]);
       try { const [r2] = await pool.query('SELECT * FROM chat_settings ORDER BY id DESC LIMIT 1') as any; console.debug('chat_settings after insert:', (r2 as any[])[0]); } catch (e) {}
     }
     res.json({ ok: true });

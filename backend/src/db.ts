@@ -75,6 +75,10 @@ export async function ensureTables() {
         template TEXT,
         result_limit INT DEFAULT 5,
         score_threshold DOUBLE DEFAULT 0.05,
+        semantic_threshold DOUBLE DEFAULT 0.35,
+        semantic_content_threshold DOUBLE DEFAULT 0.35,
+        semantic_batch_size INT DEFAULT 64,
+        semantic_require_content_match TINYINT(1) DEFAULT 0,
         model VARCHAR(120) DEFAULT 'gemma3:270m-it-qat',
         model_secondary VARCHAR(120) DEFAULT NULL,
         model_switch_threshold INT DEFAULT 5,
@@ -90,7 +94,7 @@ export async function ensureTables() {
     if ((rows as any[])[0].c === 0) {
       const defaultTemplate = `Bạn là một trợ lý thông minh. Dựa trên câu hỏi của người dùng và kết quả tìm kiếm, hãy tóm tắt thông tin quan trọng nhất liên quan đến câu hỏi. Câu hỏi: [USER_QUESTION] Kết quả tìm kiếm: [QDRANT_RESULTS]. Hãy trả về tóm tắt ngắn gọn, súc tích, chỉ bao gồm những thông tin liên quan trực tiếp đến câu hỏi, loại bỏ thông tin thừa, và trình bày dưới dạng đoạn văn rõ ràng.`;
       const defaultNoResults = 'Xin lỗi, tôi không thể tìm thấy thông tin liên quan đến yêu cầu của bạn vào lúc này. Vui lòng thử lại sau.';
-      await conn.query('INSERT INTO chat_settings (template, result_limit, score_threshold, model, model_secondary, model_switch_threshold, max_question_length, no_results_message, public_primary_collection) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [defaultTemplate, 5, 0.05, 'gemma3:270m-it-qat', null, 5, 500, defaultNoResults, null]);
+      await conn.query('INSERT INTO chat_settings (template, result_limit, score_threshold, semantic_threshold, semantic_content_threshold, semantic_batch_size, semantic_require_content_match, model, model_secondary, model_switch_threshold, max_question_length, no_results_message, public_primary_collection) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [defaultTemplate, 5, 0.05, 0.35, 0.35, 64, 0, 'gemma3:270m-it-qat', null, 5, 500, defaultNoResults, null]);
     }
 
     // ensure existing installations get the new column with default if missing
@@ -140,6 +144,27 @@ export async function ensureTables() {
       try {
         await conn.query('ALTER TABLE chat_settings ADD COLUMN public_primary_collection VARCHAR(180) DEFAULT NULL');
       } catch (err) {}
+    }
+    // ensure semantic tuning columns exist
+    try {
+      await conn.query('ALTER TABLE chat_settings ADD COLUMN IF NOT EXISTS semantic_threshold DOUBLE DEFAULT 0.35');
+    } catch (e) {
+      try { await conn.query('ALTER TABLE chat_settings ADD COLUMN semantic_threshold DOUBLE DEFAULT 0.35'); } catch (err) {}
+    }
+    try {
+      await conn.query('ALTER TABLE chat_settings ADD COLUMN IF NOT EXISTS semantic_content_threshold DOUBLE DEFAULT 0.35');
+    } catch (e) {
+      try { await conn.query('ALTER TABLE chat_settings ADD COLUMN semantic_content_threshold DOUBLE DEFAULT 0.35'); } catch (err) {}
+    }
+    try {
+      await conn.query('ALTER TABLE chat_settings ADD COLUMN IF NOT EXISTS semantic_batch_size INT DEFAULT 64');
+    } catch (e) {
+      try { await conn.query('ALTER TABLE chat_settings ADD COLUMN semantic_batch_size INT DEFAULT 64'); } catch (err) {}
+    }
+    try {
+      await conn.query('ALTER TABLE chat_settings ADD COLUMN IF NOT EXISTS semantic_require_content_match TINYINT(1) DEFAULT 0');
+    } catch (e) {
+      try { await conn.query('ALTER TABLE chat_settings ADD COLUMN semantic_require_content_match TINYINT(1) DEFAULT 0'); } catch (err) {}
     }
     // add question and context columns to contents if they don't exist
     try {

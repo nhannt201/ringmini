@@ -5,6 +5,10 @@ export default function SettingsPage(){
   const [tpl, setTpl] = useState('')
   const [resultLimit, setResultLimit] = useState(5)
   const [score, setScore] = useState(0.05)
+  const [semanticThreshold, setSemanticThreshold] = useState(0.35)
+  const [semanticBatchSize, setSemanticBatchSize] = useState(64)
+  const [semanticContentThreshold, setSemanticContentThreshold] = useState(0.35)
+  const [semanticRequireContentMatch, setSemanticRequireContentMatch] = useState(false)
   const [model, setModel] = useState('gemma3:270m-it-qat')
   const [modelSecondary, setModelSecondary] = useState('')
   const [modelSwitchThreshold, setModelSwitchThreshold] = useState(5)
@@ -20,6 +24,10 @@ export default function SettingsPage(){
       setTpl(d.template || '')
       setResultLimit(d.result_limit ?? d.top_k ?? 5)
       setScore(d.score_threshold || d.scoreThreshold || 0.05)
+      setSemanticThreshold(d.semantic_threshold ?? d.semanticThreshold ?? 0.35)
+      setSemanticBatchSize(d.semantic_batch_size ?? d.semanticBatchSize ?? 64)
+      setSemanticContentThreshold(d.semantic_content_threshold ?? d.semanticContentThreshold ?? d.semantic_threshold ?? d.semanticThreshold ?? 0.35)
+      setSemanticRequireContentMatch(Boolean(d.semantic_require_content_match ?? d.semanticRequireContentMatch ?? false))
       setModel(d.model || 'gemma3:270m-it-qat')
       setModelSecondary(d.model_secondary || d.modelSecondary || '')
       setModelSwitchThreshold(d.model_switch_threshold ?? d.modelSwitchThreshold ?? 5)
@@ -38,7 +46,7 @@ export default function SettingsPage(){
 
   async function save(){
     try{
-      await api.post('/chat/settings', { template: tpl, result_limit: Number(resultLimit), score_threshold: Number(score), model, model_secondary: modelSecondary, model_switch_threshold: Number(modelSwitchThreshold), max_question_length: Number(maxQuestionLength), no_results_message: noResultsMessage, public_primary_collection: publicPrimaryCollection })
+      await api.post('/chat/settings', { template: tpl, result_limit: Number(resultLimit), score_threshold: Number(score), semantic_threshold: Number(semanticThreshold), semantic_content_threshold: Number(semanticContentThreshold), semantic_batch_size: Number(semanticBatchSize), semantic_require_content_match: semanticRequireContentMatch ? 1 : 0, model, model_secondary: modelSecondary, model_switch_threshold: Number(modelSwitchThreshold), max_question_length: Number(maxQuestionLength), no_results_message: noResultsMessage, public_primary_collection: publicPrimaryCollection })
       alert('Saved')
     }catch(e:any){ alert('Save failed: ' + (e?.response?.data?.error || e.message)) }
   }
@@ -65,6 +73,26 @@ export default function SettingsPage(){
       <div style={{marginBottom:8}}>
         <div>Ngưỡng tin cậy (mặc định)</div>
         <input type="number" step="0.01" value={score} onChange={e=>setScore(Number(e.target.value)||0)} />
+      </div>
+      <div style={{marginBottom:8}}>
+        <div>Ngưỡng liên quan (so sánh với trường câu hỏi `question`)</div>
+        <div style={{fontSize:12,color:'#666'}}>Mức độ liên quan đến câu hỏi người dùng — giá trị 0-1, càng cao càng khắt khe</div>
+        <input type="number" step="0.01" value={semanticThreshold} onChange={e=>setSemanticThreshold(Number(e.target.value)||0)} />
+      </div>
+      <div style={{marginBottom:8}}>
+        <div>Kích thước batch cho semantic (semantic_batch_size, mặc định)</div>
+        <input type="number" value={semanticBatchSize} onChange={e=>setSemanticBatchSize(Number(e.target.value)||1)} />
+      </div>
+      <div style={{marginBottom:8}}>
+        <div>Ngưỡng liên quan cho câu trả lời (so sánh với trường nội dung `content`)</div>
+        <div style={{fontSize:12,color:'#666'}}>Mức độ liên quan giữa câu hỏi người dùng và nội dung đáp án — giá trị 0-1</div>
+        <input type="number" step="0.01" value={semanticContentThreshold} onChange={e=>setSemanticContentThreshold(Number(e.target.value)||0)} />
+      </div>
+      <div style={{marginBottom:8}}>
+        <label>
+          <input type="checkbox" checked={semanticRequireContentMatch} onChange={e=>setSemanticRequireContentMatch(Boolean(e.target.checked))} />{' '}
+          Bật lọc hai lớp: yêu cầu nội dung (`content`) cũng phải liên quan
+        </label>
       </div>
       <div style={{marginBottom:8}}>
         <div>Mẫu Prompt</div>

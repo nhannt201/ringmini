@@ -1,0 +1,14 @@
+services:
+  semantic_service:
+    build: .
+    image: ringmini_semantic_service:latest
+    container_name: ringmini_minilm
+    ports:
+      - "8082:8082"
+    restart: unless-stopped
+    networks:
+      - web
+
+networks:
+  web:
+    external: true
