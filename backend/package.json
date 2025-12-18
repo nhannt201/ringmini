@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only -r tsconfig-paths/register src/index.ts",
     "build": "tsc -p .",
-    "start": "node -r tsconfig-paths/register dist/index.js",
+    "start": "node start.js",
     "reconcile": "node scripts/reconcile_public_cache.js"
   },
   "dependencies": {

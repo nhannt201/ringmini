@@ -5,6 +5,9 @@ WORKDIR /app
 COPY package.json yarn.lock* ./
 RUN yarn install --frozen-lockfile --silent || yarn install --silent
 
+# Ensure tsconfig.json is present in the image for tsconfig-paths at runtime
+COPY tsconfig.json ./
+
 # copy source and build
 COPY . ./
 RUN yarn build
