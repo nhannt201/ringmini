@@ -51,13 +51,14 @@ export default function ChatShell({ messages, containerRef, currentSummIdRef, st
                         const content = (finalText || '').trim()
                         // animated dots helper (1-3 dots)
                         const AnimatedDots = ({ active }: { active: boolean }) => {
-                          const [count, setCount] = useState(1)
+                          const [count, setCount] = useState(0)
                           useEffect(() => {
-                            if (!active) return
+                            if (!active) { setCount(0); return }
+                            setCount(1)
                             const iv = setInterval(() => setCount(c => (c >= 3 ? 1 : c + 1)), 500)
                             return () => clearInterval(iv)
                           }, [active])
-                          const dots = '.'.repeat(count)
+                          const dots = '..'.repeat(count)
                           return <span style={{display:'inline'}}>{dots}</span>
                         }
 

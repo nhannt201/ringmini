@@ -107,6 +107,18 @@ export async function deletePointsByPayload(collection: string, key: string, val
     attempts.push({ filter: { must: [{ key: `payload.${key}`, match: { value: { number_value: n } } }] } })
   }
 
+  // Also try wrapped shapes some Qdrant versions expect: { points: { selector: { filter: ... } } }
+  const wrappedAttempts: any[] = []
+  for (const a of attempts) {
+    if (a && a.filter) {
+      wrappedAttempts.push({ points: { selector: { filter: a.filter } } })
+      // some older variants expect top-level "points" with "filter" directly
+      wrappedAttempts.push({ points: { filter: a.filter } })
+    }
+  }
+  // prepend wrapped attempts to try them early
+  attempts.unshift(...wrappedAttempts)
+
   let lastErr: any = null
   for (const body of attempts) {
     try {
