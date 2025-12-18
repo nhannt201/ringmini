@@ -32,10 +32,18 @@ export function renderMarkdown(s: string) {
     return `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer">${text}</a>`
   })
   if (/^\s*[-*]\s+/m.test(t)) {
-    t = t.split('\n').map(line => line.replace(/^\s*[-*]\s+/, '<li>').replace(/$/, '</li>')).join('\n')
-    t = `<ul>${t}</ul>`
+    // replace consecutive list-item lines with proper <ul><li>..</li></ul> blocks
+    t = t.replace(/(?:^\s*[-*]\s+.*(?:\n|$))+/gm, (m) => {
+      const items = m.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => `<li>${l.replace(/^\s*[-*]\s+/, '')}</li>`).join('')
+      return `<ul>${items}</ul>`
+    })
   }
+  // convert remaining newlines to <br/> but clean up accidental <br/> around list tags
   t = t.replace(/\n/g, '<br/>')
+  t = t.replace(/<\/li><br\/>/g, '</li>')
+  t = t.replace(/<br\/>\s*<li>/g, '<li>')
+  t = t.replace(/<ul><br\/>/g, '<ul>')
+  t = t.replace(/<br\/>\s*<\/ul>/g, '</ul>')
   t = t.replace(/\{\{CODEBLOCK_(\d+)\}\}/g, (_m, id) => codeBlocks[Number(id)] || '')
   return t
 }

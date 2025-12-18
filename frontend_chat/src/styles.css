@@ -47,6 +47,19 @@
 .chat-shell .bubble { word-break: break-word; overflow-wrap: anywhere; white-space: pre-wrap; }
 .chat-area img { max-width: 100%; height: auto; }
 
+/* Tighter paragraph/list spacing inside chat bubbles to avoid large indents */
+.chat-shell .bubble p,
+.chat-shell .bubble ul,
+.chat-shell .bubble ol {
+    margin-block-start: 0.25em;
+    margin-block-end: 0.25em;
+    padding-inline-start: 0.9rem;
+}
+.chat-shell .bubble ul,
+.chat-shell .bubble ol {
+    padding-inline-start: 1rem;
+}
+
 /* when chat has messages make the shell occupy full viewport height so page scrollbar is used */
 .chat-shell.full {
     flex: 1;
