@@ -58,11 +58,16 @@ export default function ChatShell({ messages, containerRef, currentSummIdRef, st
                             const iv = setInterval(() => setCount(c => (c >= 3 ? 1 : c + 1)), 500)
                             return () => clearInterval(iv)
                           }, [active])
-                          const dots = '..'.repeat(count)
-                          return <span style={{display:'inline'}}>{dots}</span>
+                          return (
+                            <span style={{display:'inline'}} aria-hidden>
+                              <span style={{opacity: count >= 1 ? 1 : 0}}>.</span>
+                              <span style={{opacity: count >= 2 ? 1 : 0}}>.</span>
+                              <span style={{opacity: count >= 3 ? 1 : 0}}>.</span>
+                            </span>
+                          )
                         }
 
-                        const isActiveStream = m.id && m.id === currentSummIdRef.current && streamElapsedSec != null
+                        const isActiveStream = m.id && m.id === currentSummIdRef.current
 
                         return (
                           <div>
