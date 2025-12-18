@@ -188,6 +188,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@types/lodash@npm:4.14.195":
+  version: 4.14.195
+  resolution: "@types/lodash@npm:4.14.195"
+  checksum: 10c0/6d733276df592614a0943a0053056140398b3c263cdf2557d4301b3a47b07ff561926cb9339a4725acbc7d8766f91ded218df11e0a4288cee369eafb5141d94d
+  languageName: node
+  linkType: hard
+
 "@types/node@npm:*":
   version: 25.0.1
   resolution: "@types/node@npm:25.0.1"
@@ -1192,6 +1199,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"lodash@npm:^4.17.21":
+  version: 4.17.21
+  resolution: "lodash@npm:4.17.21"
+  checksum: 10c0/d8cbea072bb08655bb4c989da418994b073a608dffa608b09ac04b43a791b12aeae7cd7ad919aa4c925f33b48490b5cfe6c1f71d827956071dae2e7bb3a6b74c
+  languageName: node
+  linkType: hard
+
 "long@npm:^5.2.1":
   version: 5.3.2
   resolution: "long@npm:5.3.2"
@@ -1729,12 +1743,14 @@ __metadata:
     "@types/axios": "npm:0.14.0"
     "@types/cors": "npm:^2.8.19"
     "@types/express": "npm:4.17.21"
+    "@types/lodash": "npm:4.14.195"
     "@types/node": "npm:20.5.6"
     axios: "npm:1.13.2"
     cors: "npm:2.8.5"
     dotenv: "npm:latest"
     express: "npm:4.18.2"
     ioredis: "npm:^5.8.2"
+    lodash: "npm:^4.17.21"
     mysql2: "npm:3.6.0"
     ts-node-dev: "npm:2.0.0"
     tsconfig-paths: "npm:4.2.0"

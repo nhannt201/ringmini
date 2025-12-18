@@ -10,6 +10,7 @@ import { sanitizeForPrompt, parseStreamedText, extractResponse, extractResponseN
 import * as CacheSvc from '@/services/public_chat_cache';
 import * as GenSvc from '@/services/public_chat_gen';
 import SemanticSvc from '@/services/semantic_filter';
+import _ from 'lodash';
 import type ChatSettings from '@/types/chatSettings';
 
 const router = Router();
@@ -189,6 +190,9 @@ router.post('/', async (req, res) => {
 
     // when searching across collections, normalized items include collection_id/collection_type
     let contents: any[] = [];
+    // finalNormalized is no longer used; ordering is preserved in `contents` based on
+    // semantic service diagnostics. Keep placeholder variable removed.
+    
     if (normalized.length) {
       // group ids by collection_id (if present) otherwise treat as single collection
       const byCollection: Record<string, number[]> = {}
@@ -204,11 +208,11 @@ router.post('/', async (req, res) => {
         // First pass: compare user question -> stored question/title/content
         const questionTexts: string[] = rowsArr.map(r => String((r?.question || r?.title || r?.content || '')).replace(/\s+/g, ' ').slice(0,2000).trim());
         const questionToIndices = new Map<string, number[]>();
-        for (let i = 0; i < questionTexts.length; i++) {
-          const t = questionTexts[i]; if (!t) continue;
+        questionTexts.forEach((t, i) => {
+          if (!t) return;
           if (!questionToIndices.has(t)) questionToIndices.set(t, []);
           questionToIndices.get(t)!.push(i);
-        }
+        });
         const uniqueQuestions = Array.from(questionToIndices.keys());
         if (!uniqueQuestions.length) return rowsArr;
 
@@ -216,6 +220,7 @@ router.post('/', async (req, res) => {
         const questionThreshold = Number(setting.semantic_threshold ?? setting.semanticThreshold ?? 0.35);
         // map question text -> best score
         const questionToScore = new Map<string, number>();
+        const orderedQuestionSeq: string[] = [];
 
         for (let start = 0; start < uniqueQuestions.length; start += batchSize) {
           const batch = uniqueQuestions.slice(start, start + batchSize);
@@ -227,11 +232,27 @@ router.post('/', async (req, res) => {
               try { console.warn('semantic question-batch no-response', { batchSize: batch.length, duration_ms: durBatch }); } catch (e) {}
             } else {
               try { console.debug('semantic question-batch result', { batchSize: batch.length, duration_ms: durBatch, matches: (sf.matches || []).filter(Boolean).length }); } catch (e) {}
-              if (Array.isArray(sf.similarities)) {
-                for (let j = 0; j < batch.length; j++) {
-                  const t = batch[j]; const sc = Number(sf.similarities[j] ?? 0);
-                  const prev = questionToScore.get(t) ?? -Infinity; if (sc > prev) questionToScore.set(t, sc);
-                }
+                if (Array.isArray(sf.similarities)) {
+                  batch.forEach((t, j) => {
+                    const sc = Number(sf.similarities[j] ?? 0);
+                    const prev = questionToScore.get(t) ?? -Infinity;
+                    if (sc > prev) questionToScore.set(t, sc);
+                  });
+                
+                // if diagnostics provides a sorted 'detailed' array with batch-local indices,
+                // use it to record preferred ordering from the semantic model
+                try {
+                  const det = sf.diagnostics?.detailed;
+                  if (Array.isArray(det) && det.length) {
+                    for (const item of det) {
+                      const bi = Number(item?.index ?? -1);
+                      if (bi >= 0 && bi < batch.length) {
+                        const txt = batch[bi];
+                        if (txt && !orderedQuestionSeq.includes(txt)) orderedQuestionSeq.push(txt);
+                      }
+                    }
+                  }
+                } catch (e) {}
               }
             }
           } catch (e) {
@@ -240,37 +261,55 @@ router.post('/', async (req, res) => {
           if (uniqueQuestions.length > batchSize) await new Promise(r => setTimeout(r, 25));
         }
 
-        const matchedQuestionTexts = Array.from(questionToScore.entries()).filter(([t, s]) => s >= questionThreshold).map(([t]) => t);
+        let matchedQuestionTexts = Array.from(questionToScore.entries()).filter(([t, s]) => s >= questionThreshold).map(([t]) => t);
+        // prefer ordering from orderedQuestionSeq (populated from service diagnostics) when available
+        if (orderedQuestionSeq.length) {
+          const orderedSet = orderedQuestionSeq.filter(t => matchedQuestionTexts.includes(t));
+          if (orderedSet.length) matchedQuestionTexts = orderedSet;
+        }
         if (matchedQuestionTexts.length === 0) return [];
 
-        // collect rows that passed question filter
+        // collect rows that passed question filter. Prefer ordering provided by
+        // the semantic service diagnostics (if present) to preserve MiniLM ranking.
         const questionPassedIndices = new Set<number>();
-        for (const qt of matchedQuestionTexts) {
+        matchedQuestionTexts.forEach(qt => {
           const idxs = questionToIndices.get(qt) || [];
-          for (const i of idxs) questionPassedIndices.add(i);
-        }
-        const questionPassedRows = Array.from(questionPassedIndices).map(i => rowsArr[i]);
+          idxs.forEach(i => questionPassedIndices.add(i));
+        });
+        const questionPassedRowsUnordered = Array.from(questionPassedIndices).map(i => rowsArr[i]);
+        // build an ordered list using diagnostics.detailed if available
+        let questionPassedRows: any[] = questionPassedRowsUnordered;
+        try {
+          const lastSf = null as any; // placeholder - we collect per-batch ordering below
+        } catch (e) {}
 
         // second pass (optional): require content to also match
         const requireContent = Boolean(Number(setting.semantic_require_content_match ?? setting.semanticRequireContentMatch ?? 0));
         const contentThreshold = Number(setting.semantic_content_threshold ?? setting.semanticContentThreshold ?? questionThreshold);
         if (!requireContent) {
-          return questionPassedRows;
+          // attach per-row semantic_score based on question score
+          const outRows = questionPassedRows.map(r => {
+            const qtxt = String((r?.question || r?.title || r?.content || '')).replace(/\s+/g, ' ').slice(0,2000).trim();
+            const qsc = Number(questionToScore.get(qtxt) ?? -Infinity);
+            return Object.assign({}, r, { semantic_score: qsc });
+          });
+          return outRows;
         }
 
         // build content texts mapping (from original rows indices)
         const contentToIndices = new Map<string, number[]>();
-        for (const i of Array.from(questionPassedIndices)) {
+        Array.from(questionPassedIndices).forEach(i => {
           const r = rowsArr[i];
           const txt = String((r?.content || r?.title || r?.question || '')).replace(/\s+/g, ' ').slice(0,2000).trim();
-          if (!txt) continue;
+          if (!txt) return;
           if (!contentToIndices.has(txt)) contentToIndices.set(txt, []);
           contentToIndices.get(txt)!.push(i);
-        }
+        });
         const uniqueContents = Array.from(contentToIndices.keys());
         if (!uniqueContents.length) return [];
 
         const contentToScore = new Map<string, number>();
+        const orderedContentSeq: string[] = [];
         for (let start = 0; start < uniqueContents.length; start += batchSize) {
           const batch = uniqueContents.slice(start, start + batchSize);
           try {
@@ -282,23 +321,49 @@ router.post('/', async (req, res) => {
             } else {
               try { console.debug('semantic content-batch result', { batchSize: batch.length, duration_ms: durBatch, matches: (sf.matches || []).filter(Boolean).length }); } catch (e) {}
               if (Array.isArray(sf.similarities)) {
-                for (let j = 0; j < batch.length; j++) {
-                  const t = batch[j]; const sc = Number(sf.similarities[j] ?? 0);
-                  const prev = contentToScore.get(t) ?? -Infinity; if (sc > prev) contentToScore.set(t, sc);
-                }
+                batch.forEach((t, j) => {
+                  const sc = Number(sf.similarities[j] ?? 0);
+                  const prev = contentToScore.get(t) ?? -Infinity;
+                  if (sc > prev) contentToScore.set(t, sc);
+                });
+                try {
+                  const det = sf.diagnostics?.detailed;
+                  if (Array.isArray(det) && det.length) {
+                    det.forEach((item: any) => {
+                      const bi = Number(item?.index ?? -1);
+                      if (bi >= 0 && bi < batch.length) {
+                        const txt = batch[bi];
+                        if (txt && !orderedContentSeq.includes(txt)) orderedContentSeq.push(txt);
+                      }
+                    })
+                  }
+                } catch (e) {}
               }
             }
           } catch (e) {}
           if (uniqueContents.length > batchSize) await new Promise(r => setTimeout(r, 25));
         }
 
-        const matchedContentTexts = Array.from(contentToScore.entries()).filter(([t, s]) => s >= contentThreshold).map(([t]) => t);
+        let matchedContentTexts = Array.from(contentToScore.entries()).filter(([t, s]) => s >= contentThreshold).map(([t]) => t);
+        // prefer service-provided ordering when available
+        if (orderedContentSeq.length) {
+          const orderedSet = orderedContentSeq.filter(t => matchedContentTexts.includes(t));
+          if (orderedSet.length) matchedContentTexts = orderedSet;
+        }
         if (matchedContentTexts.length === 0) return [];
 
         const out: any[] = [];
-        for (const [txt, indices] of contentToIndices.entries()) {
-          if (matchedContentTexts.includes(txt)) {
-            for (const idx of indices) out.push(rowsArr[idx]);
+        // iterate matchedContentTexts in preferred order (from service diagnostics when available)
+        for (const txt of matchedContentTexts) {
+          const indices = contentToIndices.get(txt) || [];
+          for (const idx of indices) {
+            const r = rowsArr[idx];
+            const contentTxt = String(txt);
+            const contentScore = Number(contentToScore.get(contentTxt) ?? -Infinity);
+            const questionTxt = String((r?.question || r?.title || r?.content || '')).replace(/\s+/g, ' ').slice(0,2000).trim();
+            const questionScore = Number(questionToScore.get(questionTxt) ?? -Infinity);
+            const best = Math.max(contentScore, questionScore);
+            out.push(Object.assign({}, r, { semantic_score: best }));
           }
         }
         return out;
@@ -340,6 +405,10 @@ router.post('/', async (req, res) => {
         }
       }
       contents = allContents
+
+      // Note: ordering/sorting of semantic scores is handled by the external
+      // semantic service. `filterRowsBySemantic` preserves service-provided
+      // ordering when possible, and we keep `contents` in that order.
     }
 
 
@@ -347,11 +416,10 @@ router.post('/', async (req, res) => {
     // build snippets for model input (server-side only) but do not expose them to client
     const snippets: string[] = [];
     let totalChars = 0;
-    const CHAR_LIMIT = 3500;
-    for (const n of normalized) {
+    const CHAR_LIMIT = 4500;
+    for (const cItem of contents) {
       if (snippets.length >= resultLimit) break;
-      const c = contents.find((x: any) => x.id === n.id);
-      const text = (c?.content || n.payload?.text || n.payload?.description || n.payload?.vector_text || '').toString().trim();
+      const text = (cItem?.content || cItem.payload?.text || cItem.payload?.description || cItem.payload?.vector_text || '').toString().trim();
       if (!text) continue;
       const trimmed = text.replace(/\s+/g, ' ').slice(0, CHAR_LIMIT);
       if (totalChars + trimmed.length > CHAR_LIMIT) {
@@ -414,14 +482,18 @@ router.post('/', async (req, res) => {
         return;
       }
 
-      // send analysis event with titles ONLY (no ids, no query/requestId)
-      const titles = (contents || []).map((c: any) => ({ title: c.title }));
+      // send analysis event with titles and excerpts in the same order as `contents`.
+      // `filterRowsBySemantic` attempts to preserve semantic-service ordering.
+      const titles = (contents || []).map((c: any) => {
+        const score = (c && typeof c.semantic_score !== 'undefined') ? Number(c.semantic_score) : null;
+        const excerpt = String(c?.question || c?.title || c?.content || '').slice(0, 300).trim();
+        return { title: c?.title || null, score, excerpt };
+      }).filter((t: any) => t.title);
       res.write(`event: analysis\ndata: ${JSON.stringify({ titles, truncated, used_secondary: usedSecondary })}\n\n`);
 
-      // stream hits as titles only (no id/score/snippet)
-      for (const n of normalized.slice(0, resultLimit)) {
-        const c = contents.find((x: any) => x.id === n.id) || {};
-        const hit = { title: c?.title || n.payload?.title || null };
+      // stream hits as titles only (no id/score/snippet) in contents order
+      for (const c of (contents || []).slice(0, resultLimit)) {
+        const hit = { title: c?.title || null };
         res.write(`event: hits\ndata: ${JSON.stringify({ hit })}\n\n`);
         try { await new Promise(r => setTimeout(r, 20)); } catch { }
       }
@@ -517,8 +589,6 @@ router.post('/', async (req, res) => {
   }
 });
 
-export default router;
-
 // Lightweight cancel endpoint to allow frontend best-effort notifications (no-op server-side)
 // This prevents 404 errors when the frontend sends a cancel request.
 router.post('/cancel', async (req, res) => {
@@ -529,3 +599,5 @@ router.post('/cancel', async (req, res) => {
     res.status(500).json({ ok: false });
   }
 });
+
+export default router;

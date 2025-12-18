@@ -72,3 +72,15 @@
   white-space:nowrap;
   text-overflow:ellipsis;
 }
+
+/* badge shown on the right side of a chip (e.g., score) */
+.chip-badge{
+  background: rgba(0,0,0,0.06);
+  color: #0b7285;
+  font-weight:700;
+  padding:2px 8px;
+  border-radius:999px;
+  font-size:12px;
+  margin-left:8px;
+  white-space:nowrap;
+}

@@ -87,7 +87,10 @@ def filter_snippets(req: FilterRequest, request: Request):
             detailed = []
             for i in range(min(len(req.snippets), 10)):
                 excerpt = (req.snippets[i] or '')[:200].replace('\n', ' ')
-                detailed.append({'excerpt': excerpt, 'score': round(float(sims[i]), 6), 'match': bool(matches[i])})
+                detailed.append({'index': i, 'excerpt': excerpt, 'score': round(float(sims[i]), 6), 'match': bool(matches[i])})
+
+            # sort detailed list by score desc so consumers receive highest-match first
+            detailed = sorted(detailed, key=lambda x: x.get('score', 0), reverse=True)
 
             diagnostics = {
                 'path': str(request.url.path),

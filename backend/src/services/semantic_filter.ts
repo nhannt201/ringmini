@@ -12,6 +12,7 @@ type FilterResult = {
   matches: boolean[];
   related_snippets: string[];
   any_match: boolean;
+  diagnostics?: any;
 };
 
 /**
