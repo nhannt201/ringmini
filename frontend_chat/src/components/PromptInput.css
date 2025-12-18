@@ -82,3 +82,14 @@
   .prompt-textarea{font-size:13px}
   .prompt-send{width:34px;height:30px;right:6px}
 }
+
+.prompt-suggestion {
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  color: var(--color-muted-700);
+  cursor: pointer;
+}
+.prompt-suggestion:hover { background: var(--surface-3); color: var(--color-fg) }

@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Trash2, Plus } from 'lucide-react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import useCollectionStore from '@/stores/collectionStore'
 import useCategoryStore from '@/stores/categoryStore'
 import api from '@/api'
@@ -23,11 +22,13 @@ export default function CreateContentPage(){
     }
   })
 
-  const TITLE_MAX = 90
-  const CONTENT_MAX = 900
+  const TITLE_MAX = 120
+  const QUESTION_MAX = 120
+  const CONTEXT_MAX = 2000
+  const ANSWER_MAX = 4000
   const catSelectedId = useCategoryStore((s:any) => s.selectedId)
 
-  const [form, setForm] = useState({ title: '', contents: [''], category_id: '' as any })
+  const [form, setForm] = useState({ title: '', question: '', context: '', answer: '', category_id: '' as any })
 
   // load draft
   useEffect(()=>{
@@ -36,7 +37,16 @@ export default function CreateContentPage(){
       if (raw) {
         const parsed = JSON.parse(raw)
         // migrate older shape if needed
-        if (parsed && parsed.title) setForm({ title: parsed.title, contents: parsed.contents || [parsed.content || ''], category_id: parsed.category_id || '' })
+        if (parsed && parsed.title) {
+          const migrated = {
+            title: parsed.title || '',
+            question: parsed.question || '',
+            context: parsed.context || parsed.contexts?.[0] || '',
+            answer: parsed.answer || (Array.isArray(parsed.contents) ? parsed.contents[0] : parsed.content) || '',
+            category_id: parsed.category_id || ''
+          }
+          setForm(migrated)
+        }
       }
     }catch{}
   }, [])
@@ -59,21 +69,17 @@ export default function CreateContentPage(){
   const [creatingLocal, setCreatingLocal] = useState(false)
   const creating = creatingLocal
 
-  function updateContentAt(i:number, v:string){
-    setForm(f=>({ ...f, contents: f.contents.map((c,idx)=> idx===i? v : c) }))
-  }
-  function addContent(){ setForm(f=>({ ...f, contents: [...f.contents, ''] })) }
-  function removeContent(i:number){ setForm(f=>({ ...f, contents: f.contents.filter((_,idx)=>idx!==i) })) }
-
   async function handleCreate(){
     if (creating) return
     setCreatingLocal(true)
     try{
-      const contents = (form.contents || []).map((c:any)=> String(c || '').trim()).filter(Boolean)
-      if (!form.title || !form.category_id || contents.length===0) { toast.error('Cần tiêu đề, danh mục và ít nhất 1 nội dung'); return }
-      // create multiple content items (one per textarea)
-      const promises = contents.map(c => api.post('/contents', { collection_id: selected.id, category_id: form.category_id, title: form.title, content: c }))
-      await Promise.all(promises)
+      const title = String(form.title || '').trim()
+      const question = String(form.question || '').trim()
+      const context = String(form.context || '').trim()
+      const answer = String(form.answer || '').trim()
+      if (!title || !question || !form.category_id || !answer) { toast.error('Cần tiêu đề, câu hỏi, danh mục và câu trả lời'); setCreatingLocal(false); return }
+      // single content create
+      await api.post('/contents', { collection_id: selected.id, category_id: form.category_id, title, question, context, content: answer })
       qc.invalidateQueries({ queryKey:['contents', selected?.id || 'none'] })
       localStorage.removeItem(DRAFT_KEY)
       toast.success('Tạo nội dung xong')
@@ -96,6 +102,10 @@ export default function CreateContentPage(){
             <div style={{fontSize:12,color:'#666',textAlign:'right'}}>{form.title.length}/{TITLE_MAX}</div>
           </div>
           <div style={{width:'100%'}}>
+            <input placeholder="Câu hỏi" value={form.question} maxLength={QUESTION_MAX} onChange={e=>setForm({...form, question: e.target.value.slice(0,QUESTION_MAX)})} style={{width:'100%'}} />
+            <div style={{fontSize:12,color:'#666',textAlign:'right'}}>{form.question.length}/{QUESTION_MAX}</div>
+          </div>
+          <div style={{width:'100%'}}>
             <select value={form.category_id} onChange={e=>setForm({...form, category_id: e.target.value})} style={{width:'100%'}}>
               <option value="">-- Chọn danh mục --</option>
               {categories?.map((c:any)=> <option key={c.id} value={String(c.id)}>{c.name}</option>)}
@@ -104,21 +114,18 @@ export default function CreateContentPage(){
         </div>
 
         <div>
-          {(form.contents || []).map((c:string, idx:number)=> (
-            <div key={idx} style={{marginBottom:8}}>
-              <textarea placeholder={`Nội dung ${idx+1}`} value={c} maxLength={CONTENT_MAX} onChange={e=>updateContentAt(idx, e.target.value)} style={{width:'100%',height:60,resize:'vertical',minWidth:0}} rows={3} />
-              <div style={{display:'flex',justifyContent:'flex-end',alignItems:'center',gap:8,marginTop:6}}>
-                <div style={{fontSize:12,color:'#666'}}>{String(c || '').length}/{CONTENT_MAX}</div>
-                {form.contents.length>1 && (
-                  <button onClick={()=>removeContent(idx)} title="Xóa" style={{border:'none',background:'transparent',padding:6,display:'inline-flex',alignItems:'center',justifyContent:'center',cursor:'pointer'}}>
-                    <Trash2 color="#c0392b" size={16} />
-                  </button>
-                )}
-              </div>
+          <div style={{marginBottom:8}}>
+            <textarea placeholder="Bối cảnh (tùy chọn)" value={form.context} maxLength={CONTEXT_MAX} onChange={e=>setForm(f=>({ ...f, context: e.target.value.slice(0,CONTEXT_MAX) }))} style={{width:'100%',height:100,resize:'vertical',minWidth:0}} rows={4} />
+            <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:6}}>
+              <div style={{fontSize:12,color:'#666'}}>{String(form.context || '').length}/{CONTEXT_MAX}</div>
             </div>
-          ))}
-          <div style={{marginBottom:6}}>
-            <button onClick={addContent} style={{display:'inline-flex',alignItems:'center',gap:6}}><Plus size={16} /> Thêm nội dung</button>
+          </div>
+
+          <div style={{marginBottom:8}}>
+            <textarea placeholder="Câu trả lời" value={form.answer} maxLength={ANSWER_MAX} onChange={e=>setForm(f=>({ ...f, answer: e.target.value.slice(0,ANSWER_MAX) }))} style={{width:'100%',height:160,resize:'vertical',minWidth:0}} rows={6} />
+            <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:6}}>
+              <div style={{fontSize:12,color:'#666'}}>{String(form.answer || '').length}/{ANSWER_MAX}</div>
+            </div>
           </div>
         </div>
 
@@ -126,7 +133,7 @@ export default function CreateContentPage(){
           <button onClick={()=>navigate('/contents')} disabled={creating}>Hủy</button>
           <button
             disabled={
-              creating || !form.title || !form.category_id || !((form.contents || []).some((c:any)=>(String(c||'').trim().length>0)))
+              creating || !form.title || !form.question || !form.category_id || !(String(form.answer || '').trim().length>0)
             }
             onClick={handleCreate}
           >{creating ? 'Đang tạo...' : 'Tạo'}</button>

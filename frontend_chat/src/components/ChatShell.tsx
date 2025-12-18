@@ -49,19 +49,34 @@ export default function ChatShell({ messages, containerRef, currentSummIdRef, st
                       // if summarizing, show inline summarizing block (streaming text + warning)
                       if (isSummarizing) {
                         const content = (finalText || '').trim()
+                        // animated dots helper
+                        const AnimatedDots = ({ active }: { active: boolean }) => {
+                          const [count, setCount] = useState(1)
+                          useEffect(() => {
+                            if (!active) return
+                            const iv = setInterval(() => setCount(c => (c >= 3 ? 1 : c + 1)), 500)
+                            return () => clearInterval(iv)
+                          }, [active])
+                          const dots = '.'.repeat(count)
+                          return <span style={{marginLeft:6}}>{dots}</span>
+                        }
+
+                        const isActiveStream = m.id && m.id === currentSummIdRef.current && streamElapsedSec != null
+
                         return (
                           <div>
                             {content ? (
                               // render partial/streaming content as markdown if it looks like markdown,
                               // otherwise use linkifyRender to keep links clickable while streaming
                               isLikelyMarkdown(content) ? (
-                                <div dangerouslySetInnerHTML={{ __html: renderMarkdown(content) }} />
+                                <div style={{display:'inline'}} dangerouslySetInnerHTML={{ __html: renderMarkdown(content) }} />
                               ) : (
-                                  linkifyRender(content, m, titleCacheRef, setMessages)
+                                  <span>{linkifyRender(content, m, titleCacheRef, setMessages)}</span>
                                 )
                             ) : (
-                              <div style={{color:'var(--color-fg)', fontWeight:400}}>Đang tóm tắt...</div>
+                              <div style={{color:'var(--color-fg)', fontWeight:400, display:'inline'}}>Đang tóm tắt<AnimatedDots active={!!isActiveStream} /></div>
                             )}
+                            {content && isActiveStream && <AnimatedDots active={!!isActiveStream} />}
                             {m.id && m.id === currentSummIdRef.current && streamElapsedSec != null && streamElapsedSec > 35 && (
                               <div style={{marginTop:8,color:'#f97316',fontSize:13}}>Máy chủ đang bận hoặc quá tải, tốc độ có thể chậm — vui lòng thử lại nếu chờ quá lâu.</div>
                             )}

@@ -5,7 +5,7 @@ import { ArrowRight, Loader } from 'lucide-react'
 type Props = {
   value: string
   setValue: (s: string) => void
-  onSend: () => void
+  onSend: (override?: string) => void
   loading?: boolean
   maxQuestionLength?: number
   placeholder?: string
@@ -23,6 +23,8 @@ export default function PromptInput({ value, setValue, onSend, loading = false, 
       if (!loading && trimmed && !(trimmed.length > (maxQuestionLength || 200))) onSend()
     }
   }
+
+  // sample suggestion logic removed; suggestions are handled in Chat.tsx above the prompt
 
   return (
     <div className={`prompt-input ${loading ? 'disabled' : ''}`}>

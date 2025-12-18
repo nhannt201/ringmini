@@ -42,9 +42,18 @@
 
 /* example chip variant used on empty prompt */
 .chip-component.example-chip{
-  background: linear-gradient(90deg, rgba(43,144,227,0.08), rgba(43,144,227,0.03));
-  border-color: rgba(43,144,227,0.12);
+  background: #ffffff;
+  border-color: rgba(0,0,0,0.06);
+  box-shadow: 0 6px 18px rgba(2,6,23,0.06);
   color: var(--color-fg);
+}
+
+/* small variant for compact suggestion chips */
+.chip-component.small{
+  padding:6px 8px;
+  font-size:12px;
+  gap:6px;
+  border-radius:8px;
 }
 
 /* ensure label uses available width and ellipsizes */

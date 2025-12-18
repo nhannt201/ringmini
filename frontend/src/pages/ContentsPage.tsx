@@ -70,9 +70,11 @@ export default function ContentsPage(){
   const [savingLocal, setSavingLocal] = useState(false)
   const saving = (editMut as any).isLoading || savingLocal || false
 
-  const [editForm, setEditForm] = useState({ id: 0, title: '', content: '', category_id: '' })
-  const TITLE_MAX = 90
-  const CONTENT_MAX = 900
+  const [editForm, setEditForm] = useState({ id: 0, title: '', question: '', context: '', content: '', category_id: '' })
+  const TITLE_MAX = 120
+  const QUESTION_MAX = 120
+  const CONTEXT_MAX = 2000
+  const CONTENT_MAX = 4000
 
   if (!selected) return <div><h3>Nội dung</h3><div>Chưa chọn bộ sưu tập</div></div>
 
@@ -97,7 +99,7 @@ export default function ContentsPage(){
                 <td>{d.category_id}</td>
                 
                 <td style={{display:'flex',gap:8}}>
-                  <button onClick={()=>{ setShowEdit(d); setEditForm({ id: d.id, title: d.title, content: d.content || '', category_id: d.category_id || '' }) }} disabled={editing}>{editing ? 'Đang...' : 'Sửa'}</button>
+                  <button onClick={()=>{ setShowEdit(d); setEditForm({ id: d.id, title: d.title, question: d.question || '', context: d.context || '', content: d.content || '', category_id: d.category_id || '' }) }} disabled={editing}>{editing ? 'Đang...' : 'Sửa'}</button>
                   <button onClick={()=>{ setConfirmTarget(d.id); setConfirmOpen(true); }} disabled={deleting}>{deleting ? 'Đang xóa...' : 'Xóa'}</button>
                 </td>
               </tr>
@@ -120,7 +122,7 @@ export default function ContentsPage(){
               if (saving) return
               setSavingLocal(true)
               try {
-                await editMut.mutateAsync({ id: editForm.id, payload: { collection_id: selected.id, category_id: editForm.category_id, title: editForm.title, content: editForm.content } })
+                await editMut.mutateAsync({ id: editForm.id, payload: { collection_id: selected.id, category_id: editForm.category_id, title: editForm.title, question: editForm.question, context: editForm.context, content: editForm.content } })
                 setShowEdit(null)
               } catch (err) {
                 // error handled by mutation onError
@@ -134,6 +136,14 @@ export default function ContentsPage(){
             <div>
               <input placeholder="Tiêu đề" value={editForm.title} maxLength={TITLE_MAX} onChange={e=>setEditForm({...editForm, title: e.target.value.slice(0,TITLE_MAX)})} style={{width:'100%'}} />
               <div style={{fontSize:12,color:'#666',textAlign:'right'}}>{editForm.title.length}/{TITLE_MAX}</div>
+            </div>
+            <div>
+              <input placeholder="Câu hỏi" value={editForm.question} maxLength={QUESTION_MAX} onChange={e=>setEditForm({...editForm, question: e.target.value.slice(0,QUESTION_MAX)})} style={{width:'100%'}} />
+              <div style={{fontSize:12,color:'#666',textAlign:'right'}}>{editForm.question.length}/{QUESTION_MAX}</div>
+            </div>
+            <div>
+              <textarea className="nice-textarea" placeholder="Bối cảnh (tùy chọn)" value={editForm.context} maxLength={CONTEXT_MAX} onChange={e=>setEditForm({...editForm, context: e.target.value.slice(0,CONTEXT_MAX)})} style={{width:'100%',height:100,resize:'vertical',minWidth:0}} />
+              <div style={{fontSize:12,color:'#666',textAlign:'right'}}>{editForm.context.length}/{CONTEXT_MAX}</div>
             </div>
             <div>
               <select value={editForm.category_id} onChange={e=>setEditForm({...editForm, category_id: e.target.value})} style={{width:'100%'}}>

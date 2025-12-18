@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react'
 import Logo from './Logo'
 import PromptInput from './PromptInput'
+import Chip from './Chip'
 
 export default function EmptyPrompt({ input, setInput, onSend, loading, maxQuestionLength }:
-  { input: string, setInput: (s: string) => void, onSend: () => void, loading: boolean, maxQuestionLength: number }) {
+  { input: string, setInput: (s: string) => void, onSend: (override?: string) => void, loading: boolean, maxQuestionLength: number }) {
 
   const [examples, setExamples] = useState<string[]>([
     'Vì sao có tên Nhẫn Nhỏ?',
@@ -38,7 +39,7 @@ export default function EmptyPrompt({ input, setInput, onSend, loading, maxQuest
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center', width: '100%', maxWidth: 920, marginTop: 6 }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
             {examples.map((ex, idx) => (
-              <button key={idx} className="chip" onClick={() => setInput(ex)} style={{ cursor: 'pointer' }}>{ex}</button>
+              <Chip key={idx} className="example-chip show" onClick={() => onSend(ex)}>{ex}</Chip>
             ))}
           </div>
 

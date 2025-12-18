@@ -51,6 +51,8 @@ export async function ensureTables() {
         collection_id INT NOT NULL,
         category_id INT,
         title VARCHAR(180) NOT NULL,
+        question TEXT,
+        context TEXT,
         content TEXT,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (collection_id) REFERENCES collections(id) ON DELETE CASCADE,
@@ -132,6 +134,17 @@ export async function ensureTables() {
       try {
         await conn.query('ALTER TABLE chat_settings ADD COLUMN public_primary_collection VARCHAR(180) DEFAULT NULL');
       } catch (err) {}
+    }
+    // add question and context columns to contents if they don't exist
+    try {
+      await conn.query('ALTER TABLE contents ADD COLUMN IF NOT EXISTS question TEXT');
+    } catch (e) {
+      try { await conn.query('ALTER TABLE contents ADD COLUMN question TEXT'); } catch (err) { /* ignore */ }
+    }
+    try {
+      await conn.query('ALTER TABLE contents ADD COLUMN IF NOT EXISTS context TEXT');
+    } catch (e) {
+      try { await conn.query('ALTER TABLE contents ADD COLUMN context TEXT'); } catch (err) { /* ignore */ }
     }
     // chat history table for storing unique public queries
     await conn.query(`

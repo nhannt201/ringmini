@@ -38,13 +38,18 @@ function sanitizeInput(s: any){
 
 // POST create content
 router.post('/', async (req, res) => {
-  let { collection_id, category_id, title, content } = req.body;
+  let { collection_id, category_id, title, content, question, context } = req.body;
   // sanitize inputs
   title = sanitizeInput(title);
   content = sanitizeInput(content);
-  if (!collection_id || !category_id || !title || !content) return res.status(400).json({ error: 'collection_id, category_id, title and content required' });
-  if (String(title).length > 180) return res.status(400).json({ error: 'title too long' });
-  if (content && String(content).length > 5000) return res.status(400).json({ error: 'content too long' });
+  question = sanitizeInput(question);
+  context = sanitizeInput(context);
+  // require collection, category, title, question and answer(content)
+  if (!collection_id || !category_id || !title || !question || !content) return res.status(400).json({ error: 'collection_id, category_id, title, question and content required' });
+  if (String(title).length > 120) return res.status(400).json({ error: 'title too long' });
+  if (question && String(question).length > 120) return res.status(400).json({ error: 'question too long' });
+  if (context && String(context).length > 2000) return res.status(400).json({ error: 'context too long' });
+  if (content && String(content).length > 4000) return res.status(400).json({ error: 'content too long' });
 
   // validate category belongs to collection
   const [catRows] = await pool.query('SELECT id, collection_id FROM categories WHERE id = ?', [category_id]);
@@ -55,14 +60,17 @@ router.post('/', async (req, res) => {
 
   const conn = await pool.getConnection();
   try {
-    const [r] = await conn.query('INSERT INTO contents (collection_id, category_id, title, content) VALUES (?, ?, ?, ?)', [collection_id, category_id || null, title, content || null])
+    const [r] = await conn.query('INSERT INTO contents (collection_id, category_id, title, question, context, content) VALUES (?, ?, ?, ?, ?, ?)', [collection_id, category_id || null, title, question || null, context || null, content || null])
     // @ts-ignore
     const insertId = (r as any).insertId;
 
     // create embedding and upsert into qdrant (embed using content only to avoid mixing keywords/title)
     try {
-      const textForEmbed = String(content || '').slice(0, 60000);
-      const vector = await embedText(textForEmbed);
+    // build embed text from context + question per new format
+    const ctxPart = context ? `Bối cảnh: ${context}` : 'Bối cảnh:'
+    const qPart = `Câu hỏi: ${question}`
+    const textForEmbed = `${ctxPart}\n${qPart}`.slice(0, 60000);
+    const vector = await embedText(textForEmbed);
       // find collection type to know qdrant collection name
       const [cols] = await conn.query('SELECT type FROM collections WHERE id = ?', [collection_id]);
       // @ts-ignore
@@ -95,14 +103,18 @@ router.post('/', async (req, res) => {
 // PUT update
 router.put('/:id', async (req, res) => {
   const { id } = req.params;
-  let { collection_id, category_id, title, content } = req.body;
+  let { collection_id, category_id, title, content, question, context } = req.body;
   // sanitize
   title = sanitizeInput(title);
   content = sanitizeInput(content);
+  question = sanitizeInput(question);
+  context = sanitizeInput(context);
   // require title/content to be present on update
   if (!title || !content) return res.status(400).json({ error: 'title and content required' });
-  if (title && String(title).length > 180) return res.status(400).json({ error: 'title too long' });
-  if (content && String(content).length > 5000) return res.status(400).json({ error: 'content too long' });
+  if (title && String(title).length > 120) return res.status(400).json({ error: 'title too long' });
+  if (question && String(question).length > 120) return res.status(400).json({ error: 'question too long' });
+  if (context && String(context).length > 2000) return res.status(400).json({ error: 'context too long' });
+  if (content && String(content).length > 4000) return res.status(400).json({ error: 'content too long' });
   const conn = await pool.getConnection();
   try {
     // fetch existing record to detect collection moves
@@ -111,7 +123,7 @@ router.put('/:id', async (req, res) => {
     if (!(existingRows as any[]).length) return res.status(404).json({ error: 'not found' });
     // @ts-ignore
     const existing = (existingRows as any[])[0];
-    await conn.query('UPDATE contents SET collection_id = ?, category_id = ?, title = ?, content = ? WHERE id = ?', [collection_id, category_id || null, title, content || null, id]);
+    await conn.query('UPDATE contents SET collection_id = ?, category_id = ?, title = ?, question = ?, context = ?, content = ? WHERE id = ?', [collection_id, category_id || null, title, question || null, context || null, content || null, id]);
 
     try {
       // validate category exists and belongs to collection
@@ -121,7 +133,10 @@ router.put('/:id', async (req, res) => {
       // @ts-ignore
       if ((catRows2 as any[])[0].collection_id !== Number(collection_id)) return res.status(400).json({ error: 'category does not belong to collection' });
 
-      const textForEmbed = `${title || ''}\n${content || ''}`;
+      // embed only context + question (not the answer/title)
+      const ctxPart = context ? `Bối cảnh: ${context}` : 'Bối cảnh:'
+      const qPart = `Câu hỏi: ${question || ''}`
+      const textForEmbed = `${ctxPart}\n${qPart}`.slice(0, 60000);
       const vector = await embedText(textForEmbed);
       const [cols] = await conn.query('SELECT type FROM collections WHERE id = ?', [collection_id]);
       // @ts-ignore

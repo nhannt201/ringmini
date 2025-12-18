@@ -33,6 +33,7 @@ export default function Chat() {
   const promptRef = useRef<HTMLTextAreaElement | null>(null)
   const [showSettings, setShowSettings] = useState(false)
   const [useCache, setUseCache] = useState<boolean>(true)
+  const [examples, setExamples] = useState<string[]>([])
 
   // computed views
   const userMessages = messages.filter(m => m.role === 'user')
@@ -69,6 +70,29 @@ export default function Chat() {
       if (s?.max_question_length) setMaxQuestionLength(s.max_question_length)
     })()
   }, [])
+
+  // fetch example/sample questions for suggestions
+  const prevChipsVisibleRef = useRef(false)
+  const fetchExamples = async () => {
+    try{
+      const r = await fetch('/api/public/sample_questions')
+      if (r.ok) {
+        const data = await r.json()
+        if (Array.isArray(data) && data.length>0) setExamples(data.map((d:any)=>String(d.question || d)))
+      }
+    }catch(e){}
+  }
+
+  useEffect(()=>{ fetchExamples() }, [])
+
+  // when chips become visible again (input empty & not loading), refresh examples
+  useEffect(()=>{
+    const chipsVisibleNow = !loading && !(input || '').trim()
+    if (chipsVisibleNow && !prevChipsVisibleRef.current) {
+      fetchExamples()
+    }
+    prevChipsVisibleRef.current = chipsVisibleNow
+  }, [loading, input])
 
   // load persisted preference for cache usage
   useEffect(() => {
@@ -506,11 +530,21 @@ export default function Chat() {
                 />
               </div>
 
-                  <div style={{display:'flex',gap:8,marginTop:8, alignItems: 'center'}}>
-                <div style={{flex:1,minWidth:0}}>
-                  <PromptInput value={input} setValue={setInput} onSend={send} loading={loading} maxQuestionLength={maxQuestionLength} placeholder="Hỏi Nhẫn Nhỏ" inputRef={promptRef} />
-                </div>
-              </div>
+                  <div style={{display:'flex',flexDirection:'column',gap:8,marginTop:8}}>
+                    {/* show example chips above the prompt when not loading and input empty */}
+                    {(!loading && examples && examples.length > 0 && !(input||'').trim()) ? (
+                      <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+                        {examples.slice(0,3).map((ex, idx) => (
+                          <Chip key={idx} className="small example-chip show" onClick={() => send(ex)} style={{padding:'6px 10px', fontSize:13}}>{ex}</Chip>
+                        ))}
+                      </div>
+                    ) : null}
+                    <div style={{display:'flex',gap:8, alignItems:'center'}}>
+                      <div style={{flex:1,minWidth:0}}>
+                        <PromptInput value={input} setValue={setInput} onSend={send} loading={loading} maxQuestionLength={maxQuestionLength} placeholder="Hỏi Nhẫn Nhỏ" inputRef={promptRef} />
+                      </div>
+                    </div>
+                  </div>
             </div>
 
             {showSettings && (
