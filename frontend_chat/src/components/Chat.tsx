@@ -160,6 +160,15 @@ export default function Chat() {
     try { el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }) } catch { el.scrollTop = el.scrollHeight }
   }, [messages])
 
+  // If sample chips appear/disappear (examples shown above prompt), ensure scroll follows
+  useEffect(() => {
+    const chipsVisible = !loading && examples && examples.length > 0 && !(input || '').trim()
+    if (!chipsVisible) return
+    const el = containerRef.current
+    if (!el) return
+    try { el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }) } catch { el.scrollTop = el.scrollHeight }
+  }, [examples, loading, input])
+
   function canSend() {
     const now = Date.now()
     if (disabledUntil && now < disabledUntil) return false

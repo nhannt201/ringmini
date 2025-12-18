@@ -56,6 +56,14 @@
   border-radius:8px;
 }
 
+/* prevent small suggestion chips from wrapping and push content; truncate instead */
+.chip-component.small .chip-label{
+  max-width:220px;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+
 /* ensure label uses available width and ellipsizes */
 .chip-component.left-chip .chip-label{
   display:block;
