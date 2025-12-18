@@ -49,7 +49,7 @@ export default function ChatShell({ messages, containerRef, currentSummIdRef, st
                       // if summarizing, show inline summarizing block (streaming text + warning)
                       if (isSummarizing) {
                         const content = (finalText || '').trim()
-                        // animated dots helper
+                        // animated dots helper (1-3 dots)
                         const AnimatedDots = ({ active }: { active: boolean }) => {
                           const [count, setCount] = useState(1)
                           useEffect(() => {
@@ -58,7 +58,7 @@ export default function ChatShell({ messages, containerRef, currentSummIdRef, st
                             return () => clearInterval(iv)
                           }, [active])
                           const dots = '.'.repeat(count)
-                          return <span style={{marginLeft:6}}>{dots}</span>
+                          return <span style={{display:'inline'}}>{dots}</span>
                         }
 
                         const isActiveStream = m.id && m.id === currentSummIdRef.current && streamElapsedSec != null
@@ -74,9 +74,8 @@ export default function ChatShell({ messages, containerRef, currentSummIdRef, st
                                   <span>{linkifyRender(content, m, titleCacheRef, setMessages)}</span>
                                 )
                             ) : (
-                              <div style={{color:'var(--color-fg)', fontWeight:400, display:'inline'}}>Đang tóm tắt<AnimatedDots active={!!isActiveStream} /></div>
+                              <div style={{color:'var(--color-fg)', fontWeight:400, display:'inline'}}>Đang tổng hợp<AnimatedDots active={!!isActiveStream} /></div>
                             )}
-                            {content && isActiveStream && <AnimatedDots active={!!isActiveStream} />}
                             {m.id && m.id === currentSummIdRef.current && streamElapsedSec != null && streamElapsedSec > 35 && (
                               <div style={{marginTop:8,color:'#f97316',fontSize:13}}>Máy chủ đang bận hoặc quá tải, tốc độ có thể chậm — vui lòng thử lại nếu chờ quá lâu.</div>
                             )}
