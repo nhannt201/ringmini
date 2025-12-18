@@ -68,10 +68,12 @@ export default function SettingsPage(){
       </div>
       <div style={{marginBottom:8}}>
         <div>Giới hạn kết quả (số mục tối đa trả về, mặc định)</div>
+        <div style={{fontSize:12,color:'#666'}}>Số mục tối đa được sử dụng làm nguồn để tóm tắt (server-side)</div>
         <input type="number" value={resultLimit} onChange={e=>setResultLimit(Number(e.target.value)||1)} />
       </div>
       <div style={{marginBottom:8}}>
         <div>Ngưỡng tin cậy (mặc định)</div>
+        <div style={{fontSize:12,color:'#666'}}>Ngưỡng điểm tìm kiếm (confidence) dùng để lọc kết quả ít liên quan trước khi tóm tắt</div>
         <input type="number" step="0.01" value={score} onChange={e=>setScore(Number(e.target.value)||0)} />
       </div>
       <div style={{marginBottom:8}}>
@@ -99,12 +101,18 @@ export default function SettingsPage(){
         <textarea value={tpl} onChange={e=>setTpl(e.target.value)} style={{width:600,height:220}} />
       </div>
       <div style={{marginBottom:8}}>
+        <div style={{fontSize:12,color:'#666'}}>Mẫu prompt được chèn vào phía sau quy tắc (guard) để đưa dữ liệu đầu vào cho LLM. Giữ các placeholder [USER_QUESTIONS] và [QDRANT_RESULTS].</div>
+      </div>
+      <div style={{marginBottom:8}}>
         <div>Thông điệp khi không có kết quả</div>
         <textarea value={noResultsMessage} onChange={e=>setNoResultsMessage(e.target.value)} style={{width:600,height:80}} />
       </div>
       <div style={{marginBottom:8}}>
         <div>Độ dài tối đa của câu hỏi (ký tự)</div>
         <input type="number" value={maxQuestionLength} onChange={e=>setMaxQuestionLength(Number(e.target.value)||0)} />
+      </div>
+      <div style={{marginBottom:8}}>
+        <div style={{fontSize:12,color:'#666'}}>Giới hạn ký tự cho câu hỏi người dùng để tránh rò rỉ nội dung quá dài vào prompt.</div>
       </div>
       <div style={{marginBottom:8}}>
         <div>Bộ sưu tập mặc định cho Public Chat</div>

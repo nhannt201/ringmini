@@ -13,6 +13,10 @@ export default function ResearchPage(){
   const [isSearching, setIsSearching] = useState(false)
   const [resultLimit, setResultLimit] = useState<number>(10)
   const [scoreThreshold, setScoreThreshold] = useState<number>(0.05)
+  const [semanticThreshold, setSemanticThreshold] = useState<number>(0.35)
+  const [semanticContentThreshold, setSemanticContentThreshold] = useState<number>(0.35)
+  const [semanticBatchSize, setSemanticBatchSize] = useState<number>(64)
+  const [semanticRequireContentMatch, setSemanticRequireContentMatch] = useState<boolean>(false)
   const [selectedResult, setSelectedResult] = useState<any|null>(null)
   const [saved, setSaved] = useState<{id:string, name:string, query:string}[]>([])
   const [showSaveModal, setShowSaveModal] = useState(false)
@@ -29,6 +33,10 @@ export default function ResearchPage(){
       const d = r.data || {}
       setResultLimit(d.result_limit ?? d.top_k ?? d.topK ?? 10)
       setScoreThreshold(d.score_threshold || d.scoreThreshold || 0.05)
+      setSemanticThreshold(d.semantic_threshold ?? d.semanticThreshold ?? 0.35)
+      setSemanticContentThreshold(d.semantic_content_threshold ?? d.semanticContentThreshold ?? d.semantic_threshold ?? d.semanticThreshold ?? 0.35)
+      setSemanticBatchSize(d.semantic_batch_size ?? d.semanticBatchSize ?? 64)
+      setSemanticRequireContentMatch(Boolean(d.semantic_require_content_match ?? d.semanticRequireContentMatch ?? 0))
     }catch(e){}
   })() }, [])
 
@@ -60,6 +68,11 @@ export default function ResearchPage(){
       else body.collectionId = selected.id
       if (selectedCategory?.id) body.categoryId = selectedCategory.id
       if (scoreThreshold !== undefined && scoreThreshold !== null) body.scoreThreshold = Number(scoreThreshold)
+      // include semantic hints (backend may use these overrides)
+      body.semantic_threshold = Number(semanticThreshold)
+      body.semantic_content_threshold = Number(semanticContentThreshold)
+      body.semantic_batch_size = Number(semanticBatchSize)
+      body.semantic_require_content_match = semanticRequireContentMatch ? 1 : 0
       const r = await api.post('/search', body)
       setResults(r.data || [])
     } catch (e:any){
@@ -94,49 +107,84 @@ export default function ResearchPage(){
     <div>
       <h3>Nghiên cứu</h3>
       <div>Bộ sưu tập đã chọn: <strong>{selected.name}</strong></div>
-      <div style={{marginTop:12, display:'flex', alignItems:'center', gap:8}}>
-        <input placeholder="Nhập truy vấn" value={queryText} onChange={e=>setQueryText(e.target.value)} style={{width:360}} />
-        <label style={{display:'flex',alignItems:'center',gap:6}}>
-          Giới hạn kết quả:
-          <select value={resultLimit} onChange={e=>setResultLimit(Number(e.target.value))}>
-            <option value={5}>5</option>
-            <option value={10}>10</option>
-            <option value={20}>20</option>
-            <option value={50}>50</option>
-          </select>
-        </label>
-        <label style={{display:'flex',alignItems:'center',gap:6}}>
-          Confidence:
-          <input type="number" step="0.01" min="0" max="1" value={scoreThreshold} onChange={e=>setScoreThreshold(Number(e.target.value))} style={{width:80}} />
-        </label>
-        <button onClick={()=>doSearch()} style={{marginLeft:8}} disabled={isSearching || !(queryText || '').trim()}>{isSearching ? 'Đang tìm...' : `Tìm`}</button>
-        <button onClick={()=>setShowSaveModal(true)} style={{marginLeft:8}}>Lưu truy vấn</button>
-      </div>
+      <div style={{marginTop:12, display:'flex', gap:16, alignItems:'flex-start'}}>
+        {/* Left: config pane */}
+        <div style={{width:420, minWidth:320, borderRight:'1px solid #eee', paddingRight:12}}>
+          <div style={{display:'flex',flexDirection:'column',gap:10}}>
+            <input placeholder="Nhập truy vấn" value={queryText} onChange={e=>setQueryText(e.target.value)} style={{width:'100%'}} />
 
-      <div style={{marginTop:12}}>
-        <h4>Kết quả</h4>
-        {(
-          (selectedCategory?.id ? results.filter((r:any)=>r.content) : results)
-        ).map((r:any)=> (
-          <div key={String(r.id)} style={{borderBottom:'1px solid #eee',padding:8,cursor:'pointer'}} onClick={()=>setSelectedResult(r)}>
-            <div><strong>{r.content?.title || r.payload?.title || 'Không có tiêu đề'}</strong> — score: {Math.round((r.score||0)*1000)/1000}</div>
-            <div style={{fontSize:13,color:'#333'}}>{r.content?.content ? r.content.content.slice(0,200) : ''}</div>
-          </div>
-        ))}
-      </div>
+            <div style={{display:'flex',justifyContent:'space-between',gap:8,alignItems:'center'}}>
+              <label style={{display:'flex',alignItems:'center',gap:6}}>
+                Giới hạn kết quả:
+                <select value={resultLimit} onChange={e=>setResultLimit(Number(e.target.value))}>
+                  <option value={5}>5</option>
+                  <option value={10}>10</option>
+                  <option value={20}>20</option>
+                  <option value={50}>50</option>
+                </select>
+              </label>
+              <label style={{display:'flex',alignItems:'center',gap:6}}>
+                Confidence:
+                <input type="number" step="0.01" min="0" max="1" value={scoreThreshold} onChange={e=>setScoreThreshold(Number(e.target.value))} style={{width:80}} />
+              </label>
+            </div>
 
-      <div style={{marginTop:12}}>
-        <h4>Truy vấn đã lưu</h4>
-          {saved.map(s=> (
-          <div key={s.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:6}}>
-            <div style={{flex:1}}>{s.name}</div>
-              <div style={{display:'flex',gap:8}}>
-              <button onClick={()=>{ setQueryText(s.query); doSearch(s.query) }} disabled={isSearching || !String(s.query || '').trim()}>{isSearching ? 'Đang...' : 'Chạy'}</button>
-              <button onClick={()=>{ setSaveName(s.name); setShowSaveModal(true); setQueryText(s.query) }}>Sửa</button>
-              <button onClick={()=>deleteSaved(s.id)}>Xóa</button>
+            <div style={{display:'flex',flexDirection:'column',gap:8}}>
+              <div style={{display:'flex',flexDirection:'column'}}>
+                <label style={{fontSize:12}}>Ngưỡng liên quan (so sánh với question)</label>
+                <input type="number" step="0.01" min="0" max="1" value={semanticThreshold} onChange={e=>setSemanticThreshold(Number(e.target.value))} style={{width:140}} />
+              </div>
+              <div style={{display:'flex',flexDirection:'column'}}>
+                <label style={{fontSize:12}}>Ngưỡng nội dung (so sánh với content)</label>
+                <input type="number" step="0.01" min="0" max="1" value={semanticContentThreshold} onChange={e=>setSemanticContentThreshold(Number(e.target.value))} style={{width:140}} />
+              </div>
+              <div style={{display:'flex',gap:8,alignItems:'center'}}>
+                <div style={{display:'flex',flexDirection:'column'}}>
+                  <label style={{fontSize:12}}>Batch size</label>
+                  <input type="number" value={semanticBatchSize} onChange={e=>setSemanticBatchSize(Number(e.target.value))} style={{width:100}} />
+                </div>
+                <label style={{display:'flex',alignItems:'center',gap:6}}>
+                  <input type="checkbox" checked={semanticRequireContentMatch} onChange={e=>setSemanticRequireContentMatch(Boolean(e.target.checked))} />
+                  Bật lọc hai lớp
+                </label>
+              </div>
+            </div>
+
+            <div style={{display:'flex',gap:8}}>
+              <button onClick={()=>doSearch()} disabled={isSearching || !(queryText || '').trim()}>{isSearching ? 'Đang tìm...' : `Tìm`}</button>
+              <button onClick={()=>setShowSaveModal(true)}>Lưu truy vấn</button>
             </div>
           </div>
-        ))}
+        </div>
+
+        {/* Right: results + saved */}
+        <div style={{flex:1, minWidth:320}}>
+          <div style={{marginBottom:12}}>
+            <h4>Kết quả</h4>
+            {(
+              (selectedCategory?.id ? results.filter((r:any)=>r.content) : results)
+            ).map((r:any)=> (
+              <div key={String(r.id)} style={{borderBottom:'1px solid #eee',padding:8,cursor:'pointer'}} onClick={()=>setSelectedResult(r)}>
+                <div><strong>{r.content?.title || r.payload?.title || 'Không có tiêu đề'}</strong> — score: {Math.round((r.score||0)*1000)/1000}</div>
+                <div style={{fontSize:13,color:'#333'}}>{r.content?.content ? r.content.content.slice(0,200) : ''}</div>
+              </div>
+            ))}
+          </div>
+
+          <div>
+            <h4>Truy vấn đã lưu</h4>
+            {saved.map(s=> (
+              <div key={s.id} style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:6}}>
+                <div style={{flex:1}}>{s.name}</div>
+                <div style={{display:'flex',gap:8}}>
+                  <button onClick={()=>{ setQueryText(s.query); doSearch(s.query) }} disabled={isSearching || !String(s.query || '').trim()}>{isSearching ? 'Đang...' : 'Chạy'}</button>
+                  <button onClick={()=>{ setSaveName(s.name); setShowSaveModal(true); setQueryText(s.query) }}>Sửa</button>
+                  <button onClick={()=>deleteSaved(s.id)}>Xóa</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
 
       {showSaveModal && (

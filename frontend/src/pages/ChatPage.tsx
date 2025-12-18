@@ -12,6 +12,10 @@ export default function ChatPage(){
   const [resultLimit, setResultLimit] = useState(5)
   const [scoreThreshold, setScoreThreshold] = useState(0.05)
   const [maxQuestionLength, setMaxQuestionLength] = useState(500)
+  const [semanticThreshold, setSemanticThreshold] = useState(0.35)
+  const [semanticContentThreshold, setSemanticContentThreshold] = useState(0.35)
+  const [semanticBatchSize, setSemanticBatchSize] = useState(64)
+  const [semanticRequireContentMatch, setSemanticRequireContentMatch] = useState(false)
   const containerRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(()=>{ (async ()=>{
@@ -21,6 +25,10 @@ export default function ChatPage(){
       setResultLimit(d.result_limit ?? d.top_k ?? d.topK ?? 5)
       setScoreThreshold(d.score_threshold || d.scoreThreshold || 0.05)
       setMaxQuestionLength(d.max_question_length || d.maxQuestionLength || 500)
+      setSemanticThreshold(d.semantic_threshold ?? d.semanticThreshold ?? 0.35)
+      setSemanticContentThreshold(d.semantic_content_threshold ?? d.semanticContentThreshold ?? d.semantic_threshold ?? d.semanticThreshold ?? 0.35)
+      setSemanticBatchSize(d.semantic_batch_size ?? d.semanticBatchSize ?? 64)
+      setSemanticRequireContentMatch(Boolean(d.semantic_require_content_match ?? d.semanticRequireContentMatch ?? false))
     }catch(e){}
   })() }, [])
 

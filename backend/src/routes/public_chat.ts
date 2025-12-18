@@ -369,7 +369,7 @@ router.post('/', async (req, res) => {
     const searchCombined = snippets.map(s => String(s).trim()).filter(Boolean).map(s => `- ${s}`).join('\n');
     const noResultsMsg = (setting.no_results_message || 'Xin lỗi, tôi không thể tìm thấy thông tin liên quan đến yêu cầu của bạn vào lúc này. Vui lòng thử lại sau.');
 
-    let template = String(setting.template || `Bạn chính là Nhẫn. Hãy tóm tắt hoặc viết lại đoạn văn sau còn 2 đến 4 câu, chỉ giữ lại các ý chính liên quan trực tiếp đến câu hỏi "[USER_QUESTIONS]":\n[QDRANT_RESULTS]\n\nLưu ý, giữ lại đại từ nhân xưng nếu có trong đoạn văn, không hỏi lại người dùng, trả lời đúng trọng tâm câu hỏi, bỏ thông tin thừa.`);
+    let template = String(setting.template);
     const normalizedTemplate = template.replace(/\[USER_QUESTIONS\]/g, '[USER_QUESTIONS]').replace(/\[QDRANT_RESULTS\]/g, '[QDRANT_RESULTS]');
     template = normalizedTemplate;
     let prompt = String(template).replace(/\[USER_QUESTIONS\]/g, safeUserQuery).replace(/\[QDRANT_RESULTS\]/g, searchCombined);
@@ -387,9 +387,9 @@ router.post('/', async (req, res) => {
     prompt = guard + '\n\n' + prompt;
 
     // conservative generation options to reduce hallucination
-    const genOpts = { max_tokens: 512, top_p: 0.85, top_k: 40, repeat_penalty: 1.1, num_ctx: 2048 };
+    const genOpts = { max_tokens: 512, top_p: 0.85, top_k: 50, repeat_penalty: 1.1, num_ctx: 2048 };
     // force deterministic generation for public API to avoid hallucinations
-    const genTemperature = 0.1;
+    const genTemperature = 0.2;
 
     if (req.body && req.body.stream) {
       // support long-lived streaming: disable proxy buffering and remove socket timeout

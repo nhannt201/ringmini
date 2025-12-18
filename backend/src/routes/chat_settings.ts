@@ -22,18 +22,19 @@ router.get('/', async (req, res) => {
 
 router.post('/', async (req, res) => {
   const { template, result_limit, top_k, score_threshold, semantic_threshold, semantic_content_threshold, semantic_batch_size, semantic_require_content_match, model, model_secondary, model_switch_threshold, max_question_length, no_results_message, public_primary_collection } = req.body || {};
-  let tpl = template;
-  // if template omitted, try to preserve existing template value
-  if (!tpl) {
+  // allow empty template; only preserve existing when template is omitted entirely
+  let tpl: any = undefined;
+  if (typeof template === 'undefined') {
     try {
       const [rows] = await pool.query('SELECT template FROM chat_settings ORDER BY id DESC LIMIT 1') as any;
       const existingRow = (rows as any[])[0];
-      tpl = existingRow?.template || '';
+      tpl = existingRow?.template ?? '';
     } catch (e) {
       tpl = '';
     }
+  } else {
+    tpl = template; // allow empty string explicitly
   }
-  if (!tpl) return res.status(400).json({ error: 'template required' });
   try {
     console.debug('POST /chat/settings payload:', req.body);
     // update latest settings row if exists, otherwise insert
