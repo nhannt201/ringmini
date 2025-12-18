@@ -735,3 +735,26 @@ body {
         font-size: 13px
     }
 }
+
+/* Animated dots used by summarizing bubble: 1 -> 2 -> 3 dots loop */
+.animated-dots {
+    display: inline-block;
+    width: 1.2em; /* allocate space for up to 3 dots */
+    vertical-align: middle;
+    position: relative;
+}
+.animated-dots::before, .animated-dots::after, .animated-dots > span { display: none }
+.animated-dots::after {
+    content: '...';
+    opacity: 0;
+    letter-spacing: -0.2em;
+    animation: dots 1.2s steps(3,end) infinite;
+}
+@keyframes dots {
+    0% { opacity: 0; }
+    10% { opacity: 1; }
+    40% { opacity: 1; }
+    50% { opacity: 0.6; }
+    70% { opacity: 0.35; }
+    100% { opacity: 0; }
+}

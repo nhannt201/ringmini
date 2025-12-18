@@ -325,7 +325,7 @@ export default function Chat() {
                       // initialize with default placeholder so UI shows something immediately
                       if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current) }
                       streamTimerRef.current = window.setInterval(() => { setStreamElapsedSec(prev => (prev === null ? 1 : prev + 1)) }, 1000)
-                      return [...prev, { id: summId, role: 'assistant', text: '', meta: { stage: 'summarizing' } }]
+                      return [...prev, { id: summId, role: 'assistant', text: 'Đang tổng hợp...', meta: { stage: 'summarizing' } }]
                     })
                   }
                   const targetId = currentSummIdRef.current
