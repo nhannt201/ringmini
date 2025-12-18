@@ -1,4 +1,4 @@
-. *, *::before, *::after {
+*, *::before, *::after {
     box-sizing: border-box;
 }
 
@@ -214,11 +214,7 @@
     .chip-row { justify-content: center }
     .chip-row .chip-component, .chip-row .chip { flex: 0 0 auto }
 }
-    border-radius: 12px;
-    box-shadow: 0 6px 18px rgba(2,6,23,0.06);
-    border: 1px solid rgba(0,0,0,0.06);
-    color: var(--color-fg);
-}
+
 
 /* horizontal chip row used above the prompt: distribute chips and allow wrap */
 .chip-row {

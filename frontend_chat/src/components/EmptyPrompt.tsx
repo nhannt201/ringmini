@@ -32,7 +32,7 @@ export default function EmptyPrompt({ input, setInput, onSend, loading, maxQuest
             Xin chào — tôi là Nhẫn Nhỏ
           </div>
           <div style={{ fontSize: 16, color: '#666', maxWidth: 720 }}>
-            Tôi có thể giúp gì cho bạn hôm nay?
+            Chọn một câu hỏi có sẵn hoặc nhập câu hỏi của bạn để bắt đầu.
           </div>
         </div>
 

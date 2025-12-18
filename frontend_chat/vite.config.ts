@@ -13,5 +13,17 @@ export default defineConfig({
         secure: false,
       },
     },
+  },
+  build: {
+    chunkSizeWarningLimit: 1000, // tăng từ 500kB lên 1000kB
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            return 'vendor'; // tất cả package từ node_modules vào chunk vendor
+          }
+        }
+      }
+    }
   }
 })
