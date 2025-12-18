@@ -3,11 +3,10 @@ import pool from '@/db';
 import crypto from 'crypto';
 import { embedText } from '@/services/ollama';
 import { createEphemeralToken, validateEphemeralTokenAndConsume } from '@/services/ephemeral_token';
-import { searchVectors, getCollectionInfo, chooseVectorName, upsertPoint, createQdrantCollection, deletePoint } from '@/services/qdrant';
+import { searchVectors, getCollectionInfo, chooseVectorName, upsertPoint, createQdrantCollection } from '@/services/qdrant';
 import redisClient from '@/services/redis_client';
-import axios from 'axios';
-import { OLLAMA_HOST, PUBLIC_CHAT_CACHE_TTL_SECONDS, PUBLIC_CHAT_CACHE_CHUNK_SIZE, PUBLIC_CHAT_CACHE_CHUNK_DELAY_MS, PUBLIC_CHAT_CACHE_MIN_SCORE } from '@/config';
-import { sanitizeForPrompt, sanitizeChunk, parseStreamedText, extractResponse, extractResponseNonStream } from './public_chat_helpers';
+import {  PUBLIC_CHAT_CACHE_TTL_SECONDS } from '@/config';
+import { sanitizeForPrompt, parseStreamedText, extractResponse, extractResponseNonStream } from './public_chat_helpers';
 import * as CacheSvc from '@/services/public_chat_cache';
 import * as GenSvc from '@/services/public_chat_gen';
 
@@ -225,7 +224,7 @@ router.post('/', async (req, res) => {
     // build snippets for model input (server-side only) but do not expose them to client
     const snippets: string[] = [];
     let totalChars = 0;
-    const CHAR_LIMIT = 9500;
+    const CHAR_LIMIT = 3500;
     for (const n of normalized) {
       if (snippets.length >= topK) break;
       const c = contents.find((x:any)=>x.id === n.id);
@@ -247,7 +246,7 @@ router.post('/', async (req, res) => {
     const searchCombined = snippets.map(s => String(s).trim()).filter(Boolean).map(s => `- ${s}`).join('\n');
     const noResultsMsg = (setting.no_results_message || setting.noResultsMessage || 'Xin lỗi, tôi không thể tìm thấy thông tin liên quan đến yêu cầu của bạn vào lúc này. Vui lòng thử lại sau.');
 
-    let template = String(setting.template || 'Bạn là một trợ lý...\n\nCâu hỏi: [USER_QUESTIONS]\nKết quả tìm kiếm:\n[QDRANT_RESULTS]');
+    let template = String(setting.template || `Bạn chính là Nhẫn. Hãy tóm tắt hoặc viết lại đoạn văn sau còn 2 đến 4 câu, chỉ giữ lại các ý chính liên quan trực tiếp đến câu hỏi "[USER_QUESTIONS]":\n[QDRANT_RESULTS]\n\nLưu ý, giữ lại đại từ nhân xưng nếu có trong đoạn văn, không hỏi lại người dùng, trả lời đúng trọng tâm câu hỏi, bỏ thông tin thừa.`);
     const normalizedTemplate = template.replace(/\[USER_QUESTIONS\]/g, '[USER_QUESTIONS]').replace(/\[QDRANT_RESULTS\]/g, '[QDRANT_RESULTS]');
     template = normalizedTemplate;
     let prompt = String(template).replace(/\[USER_QUESTIONS\]/g, safeUserQuery).replace(/\[QDRANT_RESULTS\]/g, searchCombined);
@@ -261,8 +260,13 @@ router.post('/', async (req, res) => {
         usedSecondary = true;
       }
     } catch (e) {}
-    // const guard = 'QUY TẮC: Chỉ trả về câu trả lời ngắn gọn, trực tiếp và liên quan. KHÔNG lặp lại câu hỏi hoặc nội dung của các kết quả tìm kiếm.';
-    // prompt = guard + '\n\n' + prompt;
+    const guard = 'QUY TẮC: Bạn đóng vai "Nhẫn" và luôn trả lời bằng ngôi thứ nhất sử dụng đại từ "tôi". KHÔNG bao giờ dùng các từ hoặc cụm như "Người dùng", "the user", "họ" hoặc các tham chiếu bên ngoài khác. Trả lời ngắn gọn, trực tiếp và tập trung vào thông tin liên quan. KHÔNG hỏi lại người dùng.';
+    prompt = guard + '\n\n' + prompt;
+
+    // conservative generation options to reduce hallucination
+    const genOpts = { max_tokens: 512, top_p: 0.85 };
+    // force deterministic generation for public API to avoid hallucinations
+    const genTemperature = 0;
 
     if (req.body && req.body.stream) {
       // support long-lived streaming: disable proxy buffering and remove socket timeout
@@ -304,11 +308,11 @@ router.post('/', async (req, res) => {
       let finalAnswer: any = null;
       try {
         // Use generation service which handles streaming + fallback
-        finalAnswer = await GenSvc.generateWithStream(String(prompt), chosenModel, Number(temperature) || 0, (chunk) => {
+        finalAnswer = await GenSvc.generateWithStream(String(prompt), chosenModel, genTemperature, (chunk) => {
           try { res.write(`event: stream\ndata: ${JSON.stringify({ chunk })}\n\n`); } catch (e) {}
         });
       } catch (genErr) {
-        try { finalAnswer = await GenSvc.generateWithStream(String(prompt), chosenModel, Number(temperature) || 0); } catch (e) { finalAnswer = '' }
+        try { finalAnswer = await GenSvc.generateWithStream(String(prompt), chosenModel, genTemperature, undefined, genOpts); } catch (e) { finalAnswer = '' }
       }
 
       const processedFinal = (typeof finalAnswer === 'string') ? parseStreamedText(finalAnswer) : finalAnswer;
@@ -358,7 +362,7 @@ router.post('/', async (req, res) => {
       const result = { response: noResultsMsg, used: { snippetsCount: 0, topK: topK, charUsed: 0 } };
       return res.json(result);
     }
-    const answer = await GenSvc.generateWithStream(String(prompt), chosenModel, Number(temperature) || 0);
+    const answer = await GenSvc.generateWithStream(String(prompt), chosenModel, genTemperature, undefined, genOpts);
     const finalResponse = extractResponseNonStream(answer);
     // store in Redis + Qdrant cache (best-effort)
     try {

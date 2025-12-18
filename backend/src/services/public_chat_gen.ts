@@ -3,12 +3,12 @@ import { OLLAMA_HOST } from '@/config';
 import { sanitizeChunk, parseStreamedText } from '@/routes/public_chat_helpers';
 import { generateText } from './ollama_gen';
 
-export async function generateWithStream(prompt: string, model: string, temperature = 0, onChunk?: (chunk: string) => void) {
+export async function generateWithStream(prompt: string, model: string, temperature = 0, onChunk?: (chunk: string) => void, opts: Record<string, any> = {}) {
   // Try common endpoints for Ollama streaming
   const genUrlCandidates = [`${OLLAMA_HOST}/api/generate`, `${OLLAMA_HOST}/generate`];
   for (const url of genUrlCandidates) {
     try {
-      const genRes = await axios.post(url, { prompt, model, temperature, stream: true }, { responseType: 'stream', timeout: 0 });
+      const genRes = await axios.post(url, { prompt, model, temperature, stream: true, ...opts }, { responseType: 'stream', timeout: 0 });
       if (genRes && genRes.data) {
         const stream = genRes.data as any;
         let acc = '';
@@ -33,7 +33,7 @@ export async function generateWithStream(prompt: string, model: string, temperat
   }
   // fallback: non-streamed generation
   try {
-    const txt = await generateText(prompt, model, Number(temperature) || 0, false);
+    const txt = await generateText(prompt, model, Number(temperature) || 0, false, opts);
     return typeof txt === 'string' ? txt : JSON.stringify(txt);
   } catch (e) {
     return '';

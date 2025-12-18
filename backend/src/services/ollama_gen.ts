@@ -3,8 +3,8 @@ import { OLLAMA_HOST } from '@/config';
 
 const client = axios.create({ baseURL: OLLAMA_HOST, timeout: 60000 });
 
-export async function generateText(prompt: string, model = 'gemma3:270m-it-qat', temperature = 0, stream = false) {
-  const body = { prompt, model, temperature, stream } as any;
+export async function generateText(prompt: string, model = 'gemma3:270m-it-qat', temperature = 0, stream = false, opts: Record<string, any> = {}) {
+  const body = { prompt, model, temperature, stream, ...opts } as any;
   const tries = ['/api/generate', '/generate'];
   for (const path of tries) {
     try {
