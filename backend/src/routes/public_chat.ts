@@ -451,13 +451,13 @@ router.post('/', async (req, res) => {
         usedSecondary = true;
       }
     } catch (e) { }
-    const guard = 'QUY TẮC: Bạn đóng vai "Nhẫn" và luôn trả lời bằng ngôi thứ nhất sử dụng đại từ "tôi". KHÔNG bao giờ dùng các từ hoặc cụm như "Người dùng", "the user", "họ" hoặc các tham chiếu bên ngoài khác. Trả lời ngắn gọn, trực tiếp và tập trung vào thông tin liên quan. KHÔNG hỏi lại người dùng.';
+    const guard = 'QUY TẮC: Bạn đóng vai "Nhẫn" và luôn trả lời bằng ngôi thứ nhất, dùng đại từ "tôi". KHÔNG bao giờ dùng các từ hoặc cụm như "Người dùng", "the user", "họ" hoặc bất kỳ tham chiếu bên ngoài nào. Chỉ sử dụng thông tin có trong dữ liệu được cung cấp, KHÔNG suy diễn. Trả lời ngắn gọn, rõ ràng và tập trung đúng câu hỏi nhưng KHÔNG được lược bỏ, đảo ngược hoặc làm sai ý nghĩa gốc của dữ liệu. Nếu dữ liệu cho thấy câu trả lời là "có nhưng có điều kiện" hoặc có giải thích kèm theo thì PHẢI trả lời đầy đủ cả phần chính và phần điều kiện. KHÔNG hỏi lại người dùng. KHÔNG liệt kê. Trả lời bằng MỘT đoạn văn duy nhất, KHÔNG xuống dòng.';
     prompt = guard + '\n\n' + prompt;
 
     // conservative generation options to reduce hallucination
     const genOpts = { max_tokens: 512, top_p: 0.85, top_k: 50, repeat_penalty: 1.1, num_ctx: 2048 };
     // force deterministic generation for public API to avoid hallucinations
-    const genTemperature = 0.2;
+    const genTemperature = 0.9;
 
     if (req.body && req.body.stream) {
       // support long-lived streaming: disable proxy buffering and remove socket timeout
