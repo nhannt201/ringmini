@@ -442,6 +442,12 @@ export default function Chat() {
     setDisabledUntil(null)
     setStreamElapsedSec(null)
     setVisibleTitles([])
+    // clear persisted chat history and analyses
+    try {
+      localStorage.removeItem('ringmini_chat_history')
+      localStorage.removeItem('ringmini_analyses')
+    } catch {}
+    try { setAnalysesHistory([]) } catch {}
     recentSends.current = []
     // clear any title reveal timers
     titleTimersRef.current.forEach(t => clearTimeout(t))
