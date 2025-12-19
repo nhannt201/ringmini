@@ -307,7 +307,7 @@ export default function Chat() {
                     appended += line
                   }
                 }
-                if (appended) {
+                  if (appended) {
                   // ensure we have a summarizing bubble to append to; if server didn't send a summarizing event,
                   // create one on-the-fly so streamed chunks are visible.
                   if (!currentSummIdRef.current) {
@@ -332,7 +332,12 @@ export default function Chat() {
                   setMessages(prev => prev.map(pm => {
                     if (targetId ? pm.id === targetId : pm.meta?.stage === 'summarizing') {
                       const current = pm.text ?? ''
-                      const newText = current.length === 0 ? appended : (current + appended)
+                      // If appended chunk starts with a digit and current does not end with whitespace,
+                      // add a single space to avoid accidental token joining like "word1"+"2" -> "word12".
+                      const startsWithDigit = typeof appended === 'string' && /^[0-9]/.test(appended)
+                      const endsWithSpace = /\s$/.test(current)
+                      const spacer = (startsWithDigit && current.length > 0 && !endsWithSpace) ? ' ' : ''
+                      const newText = current.length === 0 ? appended : (current + spacer + appended)
                       return { ...pm, text: newText }
                     }
                     return pm
