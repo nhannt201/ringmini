@@ -65,8 +65,11 @@ export async function deleteQdrantCollection(name: string) {
   }
 }
 
-export async function upsertPoint(collection: string, point: { id: number | string; vector: number[]; payload?: Record<string, unknown> }, vectorName = 'vector_text') {
-  const qpoint = { id: point.id, payload: point.payload ?? {}, vectors: { [vectorName]: point.vector } };
+export async function upsertPoint(collection: string, point: { id: number | string; vector?: number[]; vectors?: Record<string, number[]>; payload?: Record<string, unknown> }, vectorName = 'vector_text') {
+  // support either a single `vector` (with vectorName) or multiple named `vectors`
+  const vectors = point.vectors ? point.vectors : (point.vector ? { [vectorName]: point.vector } : {});
+  const qpoint: any = { id: point.id, payload: point.payload ?? {} };
+  if (vectors && Object.keys(vectors).length) qpoint.vectors = vectors;
   const body = { points: [qpoint] };
   return client.put(`/collections/${encodeURIComponent(collection)}/points`, body);
 }

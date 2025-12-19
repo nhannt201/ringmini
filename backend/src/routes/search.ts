@@ -70,7 +70,7 @@ router.post('/', async (req, res) => {
     // prefer 'vector_text' but fall back to any existing vector name
     const info = await getCollectionInfo(qName);
     try { console.log('qdrant collection info for', qName, JSON.stringify(info)) } catch(e){}
-    const vName = chooseVectorName(info, 'vector_text');
+    const vName = chooseVectorName(info, 'vector_question');
     console.log('using vector name for search:', vName);
     let qres: any = null
     try {
@@ -96,14 +96,14 @@ router.post('/', async (req, res) => {
         let payload = h.payload ?? h ?? {};
         if (typeof payload !== 'object' || payload === null) payload = { value: String(payload) };
         // ensure common text fields exist so frontend copy buttons won't see undefined
-        payload.vector_text = payload.vector_text ?? payload.text ?? payload.content ?? payload.description ?? '';
+        payload.vector_content = payload.vector_content ?? payload.vector_answer ?? payload.vector_text ?? payload.text ?? payload.content ?? payload.description ?? '';
         normalized.push({ id, score, payload });
       }
     } else if (hits?.hits) {
       for (const h of hits.hits) {
         let payload = h.payload ?? {};
         if (typeof payload !== 'object' || payload === null) payload = { value: String(payload) };
-        payload.vector_text = payload.vector_text ?? payload.text ?? payload.content ?? payload.description ?? '';
+        payload.vector_content = payload.vector_content ?? payload.vector_answer ?? payload.vector_text ?? payload.text ?? payload.content ?? payload.description ?? '';
         payload._rawHit = payload._rawHit || h;
         normalized.push({ id: h.id, score: h.score, payload });
       }

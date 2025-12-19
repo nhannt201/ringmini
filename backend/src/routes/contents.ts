@@ -64,31 +64,35 @@ router.post('/', async (req, res) => {
     // @ts-ignore
     const insertId = (r as any).insertId;
 
-    // create embedding and upsert into qdrant (embed using content only to avoid mixing keywords/title)
+    // create embeddings (title, answer/content, context+question) and upsert into qdrant
     try {
-    // build embed text from context + question per new format
-    const ctxPart = context ? `Bối cảnh: ${context}` : 'Bối cảnh:'
-    const qPart = `Câu hỏi: ${question}`
-    const textForEmbed = `${ctxPart}\n${qPart}`.slice(0, 60000);
-    const vector = await embedText(textForEmbed);
+      // embed only the raw question text (no prefixed labels or context)
+      const questionText = String(question || '').slice(0, 60000);
+
+      // compute embeddings in parallel
+      const [titleVec, answerVec, questionVec] = await Promise.all([
+        embedText(String(title || '').slice(0, 2000)),
+        embedText(String(content || '').slice(0, 60000)),
+        embedText(questionText),
+      ]);
+
       // find collection type to know qdrant collection name
       const [cols] = await conn.query('SELECT type FROM collections WHERE id = ?', [collection_id]);
       // @ts-ignore
       const colRec = (cols as any[])[0];
       const qName = colRec?.type || String(collection_id);
-      // determine vector name available in qdrant
-      const info = await getCollectionInfo(qName);
-      const vName = chooseVectorName(info, 'vector_text');
-      // log for debugging vector name/size issues
-      try { console.log('upsert creating point', { qName, vName, id: insertId, vectorLen: Array.isArray(vector) ? vector.length : null }) } catch(e){}
-      // ensure category_id not null in payload; include title only in payload for consistent schema across create/update
+      // payload
       const payload = { collection_id, category_id, content_id: insertId, title };
-      // try upsert; if it fails, retry once after a short delay
+      // upsert named vectors: vector_title, vector_answer, vector_question
+      const vectors: any = {};
+      if (Array.isArray(titleVec) && titleVec.length) vectors.vector_title = titleVec;
+      if (Array.isArray(answerVec) && answerVec.length) vectors.vector_content = answerVec;
+      if (Array.isArray(questionVec) && questionVec.length) vectors.vector_question = questionVec;
       try {
-        await upsertPoint(qName, { id: insertId, vector, payload }, vName);
+        await upsertPoint(qName, { id: insertId, vectors, payload });
       } catch (upErr) {
         console.warn('first upsert attempt failed, retrying', upErr);
-        try { await new Promise(r => setTimeout(r, 500)); await upsertPoint(qName, { id: insertId, vector, payload }, vName); } catch (upErr2) { console.warn('upsert retry failed', upErr2); }
+        try { await new Promise(r => setTimeout(r, 500)); await upsertPoint(qName, { id: insertId, vectors, payload }); } catch (upErr2) { console.warn('upsert retry failed', upErr2); }
       }
     } catch (e) {
       console.warn('embedding/upsert failed', e);
@@ -133,19 +137,24 @@ router.put('/:id', async (req, res) => {
       // @ts-ignore
       if ((catRows2 as any[])[0].collection_id !== Number(collection_id)) return res.status(400).json({ error: 'category does not belong to collection' });
 
-      // embed only context + question (not the answer/title)
-      const ctxPart = context ? `Bối cảnh: ${context}` : 'Bối cảnh:'
-      const qPart = `Câu hỏi: ${question || ''}`
-      const textForEmbed = `${ctxPart}\n${qPart}`.slice(0, 60000);
-      const vector = await embedText(textForEmbed);
+      // compute embeddings for title, content (answer) and context+question
+      // embed only the raw question text (no prefixed labels or context)
+      const questionText = String(question || '').slice(0, 60000);
+      const [titleVec, answerVec, questionVec] = await Promise.all([
+        embedText(String(title || '').slice(0, 2000)),
+        embedText(String(content || '').slice(0, 60000)),
+        embedText(questionText),
+      ]);
       const [cols] = await conn.query('SELECT type FROM collections WHERE id = ?', [collection_id]);
       // @ts-ignore
       const colRec = (cols as any[])[0];
       const qName = colRec?.type || String(collection_id);
-      const info = await getCollectionInfo(qName);
-      const vName = chooseVectorName(info, 'vector_text');
-      try { console.log('upsert updating point', { qName, vName, id: Number(id), vectorLen: Array.isArray(vector) ? vector.length : null }) } catch(e){}
-      await upsertPoint(qName, { id: Number(id), vector, payload: { collection_id, category_id, content_id: Number(id), title } }, vName);
+      try { console.log('upsert updating point', { qName, id: Number(id), titleLen: Array.isArray(titleVec) ? titleVec.length : null }) } catch(e){}
+      const vectors: any = {};
+      if (Array.isArray(titleVec) && titleVec.length) vectors.vector_title = titleVec;
+      if (Array.isArray(answerVec) && answerVec.length) vectors.vector_content = answerVec;
+      if (Array.isArray(questionVec) && questionVec.length) vectors.vector_question = questionVec;
+      await upsertPoint(qName, { id: Number(id), vectors, payload: { collection_id, category_id, content_id: Number(id), title } });
       // if collection changed, remove old point from previous collection
       if (existing.collection_id && Number(existing.collection_id) !== Number(collection_id)) {
         try {

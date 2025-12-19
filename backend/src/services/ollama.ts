@@ -1,37 +1,25 @@
 import axios from 'axios';
-import { OLLAMA_HOST } from '@/config';
+import { SEMANTIC_HOST } from '@/config';
 
-const client = axios.create({ baseURL: OLLAMA_HOST, timeout: 120000 });
+const semanticClient = axios.create({ baseURL: SEMANTIC_HOST, timeout: 120000 });
 
-// Note: Ollama's local API path may vary. This wrapper tries common endpoints.
-export async function embedText(text: string, model = 'embeddinggemma:latest') {
-  // Try /embed then /api/embed then /api/embeddings
-  const body = { model, input: text };
-  const tries = ['/embed', '/api/embed', '/api/embeddings', '/embeddings'];
-  for (const path of tries) {
-    try {
-      const res = await client.post(path, body);
-      if (res?.data) {
-        // try extract vector from common shapes
-        if (Array.isArray(res.data) && res.data[0]?.embedding) return res.data[0].embedding;
-        if (res.data?.embedding) return res.data.embedding;
-        if (res.data?.embeddings) return res.data.embeddings[0];
-        return res.data;
-      }
-    } catch (err) {
-      // try next
-    }
+// embedText: use the external semantic service (MiniLM L6 v2) only.
+// Do NOT fallback to Ollama/embeddinggemma; if SEMANTIC_HOST is not configured
+// or the call fails, throw an error so callers are aware and can handle it.
+export async function embedText(text: string) {
+  if (!SEMANTIC_HOST) throw new Error('SEMANTIC_HOST not configured');
+  const res = await semanticClient.post('/embed', { texts: [text] });
+  if (res?.data?.embeddings && Array.isArray(res.data.embeddings) && res.data.embeddings[0]) {
+    return res.data.embeddings[0];
   }
-  throw new Error('Unable to call Ollama embedding endpoint; check OLLAMA_HOST and API path');
+  throw new Error('semantic embed failed');
 }
 
 export async function getEmbeddingSize() {
+  if (!SEMANTIC_HOST) return 384;
   try {
-    const v = await embedText('test');
-    if (Array.isArray(v)) return v.length;
-  } catch (e) {
-    // noop
-  }
-  // EmbeddingGemma default dimension is 768
-  return 768;
+    const res = await semanticClient.post('/embed', { texts: ['test'] });
+    if (res?.data?.embeddings && Array.isArray(res.data.embeddings) && res.data.embeddings[0]) return res.data.embeddings[0].length;
+  } catch (e) {}
+  return 384;
 }

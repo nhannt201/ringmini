@@ -116,9 +116,9 @@ router.post('/', async (req, res) => {
                 // prepare titles
                 let titles: any[] = [];
                 try {
-                  if (!publicAll && qName) {
+                    if (!publicAll && qName) {
                     const infoQ = await getCollectionInfo(qName as string);
-                    const vNameQ = chooseVectorName(infoQ, 'vector_text');
+                    const vNameQ = chooseVectorName(infoQ, 'vector_question');
                     const qresQ = await searchVectors(qName as string, vector, resultLimit, scoreThreshold, vNameQ);
                     const hitsQ = qresQ?.result || qresQ?.points || qresQ?.data || qresQ || [];
                     const ids = hitsQ.map((h: any) => h.id).filter(Boolean);
@@ -150,7 +150,7 @@ router.post('/', async (req, res) => {
     const normalized: any[] = [];
     if (!publicAll) {
       const info = await getCollectionInfo(qName as string);
-      const vName = chooseVectorName(info, 'vector_text');
+      const vName = chooseVectorName(info, 'vector_question');
       const qres = await searchVectors(qName as string, vector, resultLimit, scoreThreshold, vName);
       const hits = qres?.result || qres?.points || qres?.data || qres || [];
       for (const h of hits) {
@@ -166,7 +166,7 @@ router.post('/', async (req, res) => {
         try {
           const cType = col.type
           const info = await getCollectionInfo(cType)
-          const vName = chooseVectorName(info, 'vector_text')
+          const vName = chooseVectorName(info, 'vector_question')
           const qres = await searchVectors(cType, vector, resultLimit, scoreThreshold, vName)
           const hits = qres?.result || qres?.points || qres?.data || qres || []
           for (const h of hits) {
@@ -419,7 +419,7 @@ router.post('/', async (req, res) => {
     const CHAR_LIMIT = 4500;
     for (const cItem of contents) {
       if (snippets.length >= resultLimit) break;
-      const text = (cItem?.content || cItem.payload?.text || cItem.payload?.description || cItem.payload?.vector_text || '').toString().trim();
+      const text = (cItem?.content || cItem.payload?.text || cItem.payload?.description || cItem.payload?.vector_content || cItem.payload?.vector_answer || cItem.payload?.vector_text || '').toString().trim();
       if (!text) continue;
       const trimmed = text.replace(/\s+/g, ' ').slice(0, CHAR_LIMIT);
       if (totalChars + trimmed.length > CHAR_LIMIT) {
@@ -519,18 +519,18 @@ router.post('/', async (req, res) => {
           const cacheId = crypto.randomUUID();
           // cache TTL (configurable)
           await redisClient.set(`public:cache:${cacheId}`, String(finalResponse || ''), 'EX', Number(PUBLIC_CHAT_CACHE_TTL_SECONDS) || 60 * 60);
-          try {
+            try {
             const cacheCollection = 'public_chat_cache';
-            // ensure collection exists (best-effort) with detected vector size
-            try { await createQdrantCollection(cacheCollection, Array.isArray(vector) ? vector.length : 768, 'vector_text'); } catch (e) { /* ignore create errors */ }
+            // ensure collection exists (best-effort) with detected vector size (MiniLM -> 384)
+            try { await createQdrantCollection(cacheCollection, Array.isArray(vector) ? vector.length : 384, 'vector_question'); } catch (e) { /* ignore create errors */ }
             // upsert into qdrant cache collection so semantic lookup can find this response for similar queries
             try {
-              const up = await upsertPoint(cacheCollection, { id: cacheId, vector, payload: { cache_id: cacheId, question: String(safeUserQuery).slice(0, 500) } }, 'vector_text');
+              const up = await upsertPoint(cacheCollection, { id: cacheId, vectors: { vector_question: vector }, payload: { cache_id: cacheId, question: String(safeUserQuery).slice(0, 500) } });
               try { console.debug('qdrant cache upsert ok', { cacheCollection, cacheId, up: up?.data || up }); } catch (e) { }
               // quick verification search (best-effort)
               try {
                 const vInfo = await getCollectionInfo(cacheCollection);
-                const vName = chooseVectorName(vInfo, 'vector_text');
+                const vName = chooseVectorName(vInfo, 'vector_question');
                 const verify = await searchVectors(cacheCollection, vector, 1, 0, vName);
                 try { console.debug('qdrant cache verify', { cacheCollection, cacheId, verifyCount: (verify?.result || verify?.points || []).length }); } catch (e) { }
               } catch (ve) {
@@ -564,20 +564,20 @@ router.post('/', async (req, res) => {
         const cacheId = crypto.randomUUID();
         // cache TTL (configurable)
         await redisClient.set(`public:cache:${cacheId}`, String(finalResponse || ''), 'EX', Number(PUBLIC_CHAT_CACHE_TTL_SECONDS) || 60 * 60);
-        try {
-          const cacheCollection = 'public_chat_cache';
-          try { await createQdrantCollection(cacheCollection, Array.isArray(vector) ? vector.length : 768, 'vector_text'); } catch (e) { }
           try {
-            const up = await upsertPoint(cacheCollection, { id: cacheId, vector, payload: { cache_id: cacheId, question: String(safeUserQuery).slice(0, 500) } }, 'vector_text');
-            try { console.debug('qdrant cache upsert ok', { cacheCollection, cacheId, up: up?.data || up }); } catch (e) { }
+            const cacheCollection = 'public_chat_cache';
+            try { await createQdrantCollection(cacheCollection, Array.isArray(vector) ? vector.length : 384, 'vector_question'); } catch (e) { }
             try {
-              const vInfo = await getCollectionInfo(cacheCollection);
-              const vName = chooseVectorName(vInfo, 'vector_text');
-              const verify = await searchVectors(cacheCollection, vector, 1, 0, vName);
-              try { console.debug('qdrant cache verify', { cacheCollection, cacheId, verifyCount: (verify?.result || verify?.points || []).length }); } catch (e) { }
-            } catch (ve) { try { console.warn('qdrant cache verify failed', { cacheCollection, cacheId, err: (ve as any)?.response?.data || (ve as any)?.message || ve }); } catch (e) { } }
-          } catch (qe) { try { console.error('qdrant cache upsert failed', { cacheCollection, cacheId, err: (qe as any)?.response?.data || (qe as any)?.message || qe }); } catch (e) { } }
-        } catch (qeOuter) { }
+              const up = await upsertPoint(cacheCollection, { id: cacheId, vectors: { vector_question: vector }, payload: { cache_id: cacheId, question: String(safeUserQuery).slice(0, 500) } });
+              try { console.debug('qdrant cache upsert ok', { cacheCollection, cacheId, up: up?.data || up }); } catch (e) { }
+              try {
+                const vInfo = await getCollectionInfo(cacheCollection);
+                const vName = chooseVectorName(vInfo, 'vector_question');
+                const verify = await searchVectors(cacheCollection, vector, 1, 0, vName);
+                try { console.debug('qdrant cache verify', { cacheCollection, cacheId, verifyCount: (verify?.result || verify?.points || []).length }); } catch (e) { }
+              } catch (ve) { try { console.warn('qdrant cache verify failed', { cacheCollection, cacheId, err: (ve as any)?.response?.data || (ve as any)?.message || ve }); } catch (e) { } }
+            } catch (qe) { try { console.error('qdrant cache upsert failed', { cacheCollection, cacheId, err: (qe as any)?.response?.data || (qe as any)?.message || qe }); } catch (e) { } }
+          } catch (qeOuter) { }
       }
     } catch (re) { }
     const result = { response: finalResponse, used: { snippetsCount: snippets.length, result_limit: resultLimit, charUsed: totalChars, used_secondary: usedSecondary } };

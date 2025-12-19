@@ -6,7 +6,7 @@ export async function findCacheHit(collection: string, vector: number[]) {
   try {
     const cacheCollection = collection;
     const info = await getCollectionInfo(cacheCollection);
-    const vName = chooseVectorName(info, 'vector_text');
+    const vName = chooseVectorName(info, 'vector_question');
     const qres = await searchVectors(cacheCollection, vector, 1, Number(PUBLIC_CHAT_CACHE_MIN_SCORE) || 0.8, vName);
     const hits = qres?.result || qres?.points || qres?.data || qres || [];
     return hits && hits.length ? hits[0] : null;
@@ -61,7 +61,7 @@ export async function streamCachedResponse(res: any, text: string, titles: any[]
 
 export async function ensureCacheCollection(collection = 'public_chat_cache', vectorSize = 768) {
   try {
-    await createQdrantCollection(collection, vectorSize, 'vector_text');
+    await createQdrantCollection(collection, vectorSize, 'vector_question');
   } catch (e) {
     // ignore
   }

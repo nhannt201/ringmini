@@ -165,8 +165,14 @@ export default function ResearchPage(){
               (selectedCategory?.id ? results.filter((r:any)=>r.content) : results)
             ).map((r:any)=> (
               <div key={String(r.id)} style={{borderBottom:'1px solid #eee',padding:8,cursor:'pointer'}} onClick={()=>setSelectedResult(r)}>
-                <div><strong>{r.content?.title || r.payload?.title || 'Không có tiêu đề'}</strong> — score: {Math.round((r.score||0)*1000)/1000}</div>
-                <div style={{fontSize:13,color:'#333'}}>{r.content?.content ? r.content.content.slice(0,200) : ''}</div>
+                <div>
+                  <strong>{r.payload?.title || r.content?.title || r.payload?.vector_title || 'Không có tiêu đề'}</strong>
+                  {' '}— score: {Math.round((r.score||0)*1000)/1000}
+                </div>
+                <div style={{fontSize:13,color:'#333'}}>
+                  { (r.payload?.vector_content && String(r.payload.vector_content).trim()) ? String(r.payload.vector_content).slice(0,200)
+                    : (r.content?.content ? r.content.content.slice(0,200) : (r.payload?.content || r.payload?.text || '').slice(0,200)) }
+                </div>
               </div>
             ))}
           </div>
@@ -204,12 +210,21 @@ export default function ResearchPage(){
             <button onClick={()=>setSelectedResult(null)}>Đóng</button>
           </div>
         )}>
-          <div style={{marginBottom:8}}><strong>Tiêu đề:</strong> {selectedResult.content?.title || selectedResult.payload?.title || '—'}</div>
+          <div style={{marginBottom:8}}><strong>Tiêu đề:</strong> {selectedResult.payload?.title || selectedResult.content?.title || selectedResult.payload?.vector_title || '—'}</div>
           <div style={{marginBottom:8}}><strong>Danh mục:</strong> {selectedResult.category_name || selectedResult.content?.category_name || selectedResult.payload?.category_name || selectedResult.content?.category_id || selectedResult.payload?.category_id || '—'}</div>
-          {/* keywords removed */}
+          <div style={{marginTop:8}}><strong>Câu hỏi:</strong>
+            <div style={{marginTop:6,whiteSpace:'pre-wrap',lineHeight:1.5,color:'#111'}}>
+              { selectedResult.content?.question || selectedResult.payload?.question || '—' }
+            </div>
+          </div>
+          <div style={{marginTop:8}}><strong>Bối cảnh:</strong>
+            <div style={{marginTop:6,whiteSpace:'pre-wrap',lineHeight:1.5,color:'#444'}}>
+              { selectedResult.content?.context || selectedResult.payload?.context || '—' }
+            </div>
+          </div>
           <div style={{marginTop:8}}><strong>Nội dung:</strong>
             <div style={{marginTop:6,whiteSpace:'pre-wrap',lineHeight:1.5}}>
-              {selectedResult.content?.content || selectedResult.payload?.content || selectedResult.payload?.text || '—'}
+              { selectedResult.payload?.vector_content || selectedResult.content?.content || selectedResult.payload?.content || selectedResult.payload?.text || '—' }
             </div>
           </div>
         </Modal>
