@@ -34,6 +34,7 @@ export default function Chat() {
   const [showSettings, setShowSettings] = useState(false)
   const [useCache, setUseCache] = useState<boolean>(true)
   const [examples, setExamples] = useState<string[]>([])
+  const [analysesHistory, setAnalysesHistory] = useState<{id:string,time:string,titles:string[]}[]>([])
 
   // computed views
   const userMessages = messages.filter(m => m.role === 'user')
@@ -84,6 +85,16 @@ export default function Chat() {
   }
 
   useEffect(()=>{ fetchExamples() }, [])
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('ringmini_analyses')
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (Array.isArray(parsed)) setAnalysesHistory(parsed)
+      }
+    } catch {}
+  }, [])
 
   // when chips become visible again (input empty & not loading), refresh examples
   useEffect(()=>{
@@ -199,9 +210,10 @@ export default function Chat() {
     })
     // add a local analysis bubble so users see the searching state immediately
     setMessages(prev => {
-      // remove previous analysis bubbles
-      const withoutAnalysis = prev.filter(pm => !(pm.meta?.stage === 'analysis'))
-      return [...withoutAnalysis, { id: analysisId, role: 'assistant', text: 'Đang tìm kiếm thông tin cho câu hỏi...', meta: { stage: 'analysis', titles: [] } }]
+      // append a new analysis bubble instead of removing older ones so history is preserved
+      const last = prev[prev.length - 1]
+      if (last && last.meta?.stage === 'analysis' && String(last.text || '').startsWith('Đang tìm kiếm')) return prev
+      return [...prev, { id: analysisId, role: 'assistant', text: 'Đang tìm kiếm thông tin cho câu hỏi...', meta: { stage: 'analysis', titles: [] } }]
     })
     recentSends.current.push(Date.now())
     setInput('')
@@ -228,7 +240,7 @@ export default function Chat() {
       let buf = ''
 
       // prepare analysis id; we will create the analysis bubble only when server indicates a non-cached search
-      const analysisId = String(Date.now())
+      // (do not redeclare if already defined earlier in the function)
 
       while (true) {
         const { value, done } = await reader.read()
@@ -253,22 +265,39 @@ export default function Chat() {
               const titles = parsed?.titles || []
               const cachedFlag = Boolean(parsed?.cached === true || parsed?.used?.cached === true)
               const cacheId = parsed?.cache_id || parsed?.used?.cache_id || null
-              // If cached, remove any existing analysis bubble; if not cached, ensure it's present with searching text
+              // update only the most recent analysis bubble to avoid overwriting older analyses
               setMessages(prev => {
-                // remove analysis bubbles when cached
-                const withoutAnalysis = cachedFlag ? prev.filter(pm => !(pm.meta?.stage === 'analysis')) : prev
                 if (cachedFlag) {
-                  // still attach titles meta to any remaining analysis-like items if needed
-                  return withoutAnalysis.map(pm => pm.meta?.stage === 'analysis' ? ({ ...pm, meta: { ...pm.meta, titles, cached: cachedFlag, cache_id: cacheId } }) : pm)
+                  // remove analysis bubbles when cached
+                  return prev.filter(pm => pm.meta?.stage !== 'analysis')
                 }
-                // not cached: ensure we have an analysis bubble
-                const has = withoutAnalysis.some(pm => pm.meta?.stage === 'analysis')
-                if (has) {
-                  return withoutAnalysis.map(pm => pm.meta?.stage === 'analysis' ? ({ ...pm, text: 'Đang tìm kiếm thông tin cho câu hỏi...', meta: { ...pm.meta, titles, cached: cachedFlag, cache_id: cacheId } }) : pm)
+                // find the last analysis bubble index
+                let lastIndex = -1
+                for (let i = prev.length - 1; i >= 0; i--) {
+                  if (prev[i].meta?.stage === 'analysis') { lastIndex = i; break }
+                }
+                if (lastIndex !== -1) {
+                  const copy = prev.slice()
+                  copy[lastIndex] = { ...copy[lastIndex], text: 'Đang tìm kiếm thông tin cho câu hỏi...', meta: { ...copy[lastIndex].meta, titles, cached: cachedFlag, cache_id: cacheId } }
+                  return copy
                 }
                 // append new analysis bubble at end
-                return [...withoutAnalysis, { id: analysisId, role: 'assistant', text: 'Đang tìm kiếm thông tin cho câu hỏi...', meta: { stage: 'analysis', titles, cached: cachedFlag, cache_id: cacheId } }]
+                return [...prev, { id: analysisId, role: 'assistant', text: 'Đang tìm kiếm thông tin cho câu hỏi...', meta: { stage: 'analysis', titles, cached: cachedFlag, cache_id: cacheId } }]
               })
+              // persist this analysis into history when we have titles
+              try {
+                if (Array.isArray(titles) && titles.length > 0) {
+                  const normalized = titles.map((t: any) => (typeof t === 'string' ? t : (t && (t.title ?? String(t)))))
+                  setAnalysesHistory(prev => {
+                    try {
+                      const entry = { id: String(analysisId), time: (new Date()).toISOString(), titles: normalized }
+                      const next = [entry, ...prev].slice(0, 50)
+                      try { localStorage.setItem('ringmini_analyses', JSON.stringify(next)) } catch {}
+                      return next
+                    } catch (e) { return prev }
+                  })
+                }
+              } catch (e) {}
             } else if (ev === 'summarizing') {
                 const summId = String(Date.now() + 1)
                 setMessages(prev => {

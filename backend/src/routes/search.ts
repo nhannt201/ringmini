@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { embedText } from '@/services/ollama';
+import SemanticSvc from '@/services/semantic_filter';
 import { searchVectors, getCollectionInfo, chooseVectorName } from '@/services/qdrant';
 import pool from '@/db';
 
@@ -131,6 +132,28 @@ router.post('/', async (req, res) => {
         category_name: found?.category_name || null,
       };
     });
+
+    // Optionally include semantic diagnostics (only when requested by client to avoid heavy payloads)
+    const includeDiagnostics = Boolean(req.body?.include_diagnostics || req.query?.include_diagnostics);
+    if (includeDiagnostics && resultsWithContent.length) {
+      try {
+        const texts = resultsWithContent.map(r => String(r.content?.question || r.payload?.question || r.payload?.title || '').replace(/\s+/g, ' ').slice(0,2000).trim());
+        const threshold = Number(req.body?.semantic_threshold ?? req.body?.semanticThreshold ?? 0.35);
+        const sf = await SemanticSvc.filterBySemanticService(safeQuery, texts, threshold);
+        if (sf) {
+          resultsWithContent.forEach((r, i) => {
+            try {
+              r.payload = r.payload || {};
+              r.payload.diagnostics = Object.assign({}, sf.diagnostics || {}, { threshold });
+              r.payload.similarities = Array.isArray(sf.similarities) ? [Number(sf.similarities[i] ?? 0)] : [];
+              r.payload.detailed = Array.isArray(sf.detailed) ? sf.detailed.slice(0, 20) : (sf.diagnostics?.detailed || []).slice(0, 20);
+            } catch (e) {}
+          });
+        }
+      } catch (e) {
+        console.warn('include_diagnostics failed', (e as any)?.message || String(e));
+      }
+    }
 
     const finalResults = categoryId ? resultsWithContent.filter(r => r.content) : resultsWithContent;
     res.json(finalResults.slice(0, finalLimit));

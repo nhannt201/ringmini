@@ -17,6 +17,7 @@ export default function ResearchPage(){
   const [semanticContentThreshold, setSemanticContentThreshold] = useState<number>(0.35)
   const [semanticBatchSize, setSemanticBatchSize] = useState<number>(64)
   const [semanticRequireContentMatch, setSemanticRequireContentMatch] = useState<boolean>(false)
+  const [showDebug, setShowDebug] = useState<boolean>(false)
   const [selectedResult, setSelectedResult] = useState<any|null>(null)
   const [saved, setSaved] = useState<{id:string, name:string, query:string}[]>([])
   const [showSaveModal, setShowSaveModal] = useState(false)
@@ -147,6 +148,10 @@ export default function ResearchPage(){
                   <input type="checkbox" checked={semanticRequireContentMatch} onChange={e=>setSemanticRequireContentMatch(Boolean(e.target.checked))} />
                   Bật lọc hai lớp
                 </label>
+                <label style={{display:'flex',alignItems:'center',gap:6}}>
+                  <input type="checkbox" checked={showDebug} onChange={e=>setShowDebug(Boolean(e.target.checked))} />
+                  Hiển thị debug (scores/diagnostics)
+                </label>
               </div>
             </div>
 
@@ -173,6 +178,37 @@ export default function ResearchPage(){
                   { (r.payload?.vector_content && String(r.payload.vector_content).trim()) ? String(r.payload.vector_content).slice(0,200)
                     : (r.content?.content ? r.content.content.slice(0,200) : (r.payload?.content || r.payload?.text || '').slice(0,200)) }
                 </div>
+                {showDebug && (
+                  <div style={{marginTop:8,fontSize:12,color:'#666'}}>
+                    <div>Hit score: {typeof r.score === 'number' ? (Math.round(r.score*10000)/10000) : String(r.score)}</div>
+                    {r.payload?.diagnostics && (
+                      <div style={{marginTop:6}}>
+                        <div><strong>Diagnostics</strong></div>
+                        <div>duration_ms: {r.payload.diagnostics?.duration_ms ?? '-'}, snippets: {r.payload.diagnostics?.snippets_count ?? '-'}, threshold: {r.payload.diagnostics?.threshold ?? '-'}, matches_count: {r.payload.diagnostics?.matches_count ?? '-'}</div>
+                        {Array.isArray(r.payload.diagnostics?.sample_sims) && (
+                          <div>sample_sims: {(r.payload.diagnostics.sample_sims||[]).map((s:any)=>Math.round(s*10000)/10000).join(', ')}</div>
+                        )}
+                      </div>
+                    )}
+                    {Array.isArray(r.payload?.similarities) && (
+                      <div style={{marginTop:6}}>Similarities: { (r.payload.similarities||[]).slice(0,5).map(s=>Math.round(s*10000)/10000).join(', ') }</div>
+                    )}
+                    {Array.isArray(r.payload?.detailed) && (
+                      <div style={{marginTop:6}}>
+                        <div><strong>Detailed</strong></div>
+                        <div style={{fontSize:12,color:'#444'}}>
+                          {(r.payload.detailed||[]).slice(0,10).map((it:any, idx:number) => (
+                            <div key={idx}>[{it.index}] {String(it.excerpt).slice(0,80)} — score: {Math.round((it.score||0)*10000)/10000} — match: {it.match ? 'yes' : 'no'}</div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {/* fallback: small payload preview */}
+                    <div style={{marginTop:6,whiteSpace:'pre-wrap',maxHeight:120,overflow:'auto',background:'#fafafa',padding:6,borderRadius:4}}>
+                      {JSON.stringify({ diagnostics: r.payload?.diagnostics, similarities: r.payload?.similarities, detailed: (r.payload?.detailed||[]).slice(0,10) }, null, 2).slice(0,1200)}
+                    </div>
+                  </div>
+                )}
               </div>
             ))}
           </div>

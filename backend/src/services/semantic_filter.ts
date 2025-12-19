@@ -13,6 +13,7 @@ type FilterResult = {
   related_snippets: string[];
   any_match: boolean;
   diagnostics?: any;
+  detailed?: Array<{ index: number; excerpt: string; score: number; match: boolean }>;
 };
 
 // New implementation: use SEMANTIC_HOST /embed to get embeddings for [userQuestion, ...candidateTexts]
@@ -73,7 +74,7 @@ export async function filterBySemanticService(userQuestion: string, candidateTex
       await appendFile(LOG_FILE, JSON.stringify(entry) + '\n');
     } catch (logErr) { /* ignore logging failures */ }
 
-    return { similarities: sims, matches, related_snippets: related, any_match: matches.some(Boolean), diagnostics };
+    return { similarities: sims, matches, related_snippets: related, any_match: matches.some(Boolean), diagnostics, detailed };
   } catch (e: any) {
     try { console.warn('semantic filter embed call failed', { err: e?.message || String(e), host: SEMANTIC_HOST, count: candidateTexts.length }); } catch (ee) {}
     return null;

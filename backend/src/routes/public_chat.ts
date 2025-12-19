@@ -222,23 +222,39 @@ router.post('/', async (req, res) => {
         const questionToScore = new Map<string, number>();
         const orderedQuestionSeq: string[] = [];
 
+        // aggregate diagnostics across batches for later attachment to rows
+        const diagAgg: any = { duration_ms: 0, snippets_count: uniqueQuestions.length, threshold: questionThreshold, sample_sims: [], sample_matches: [], detailed: [] };
         for (let start = 0; start < uniqueQuestions.length; start += batchSize) {
           const batch = uniqueQuestions.slice(start, start + batchSize);
           try {
             const startBatch = Date.now();
             const sf = await SemanticSvc.filterBySemanticService(String(safeUserQuery), batch, questionThreshold);
             const durBatch = Date.now() - startBatch;
+            diagAgg.duration_ms += durBatch;
             if (!sf) {
               try { console.warn('semantic question-batch no-response', { batchSize: batch.length, duration_ms: durBatch }); } catch (e) {}
             } else {
+              // collect sample sims/matches and detailed entries
+              try {
+                if (Array.isArray(sf.diagnostics?.sample_sims)) diagAgg.sample_sims.push(...sf.diagnostics.sample_sims);
+                if (Array.isArray(sf.diagnostics?.sample_matches)) diagAgg.sample_matches.push(...sf.diagnostics.sample_matches);
+                if (Array.isArray(sf.diagnostics?.detailed)) {
+                  // map batch-local indices to actual excerpts
+                  for (const it of sf.diagnostics.detailed) {
+                    const bi = Number(it?.index ?? -1);
+                    const excerpt = (bi >= 0 && bi < batch.length) ? String(batch[bi]).slice(0, 300) : String(it?.excerpt || '').slice(0,300);
+                    diagAgg.detailed.push({ index: bi, excerpt, score: it.score, match: !!it.match });
+                  }
+                }
+              } catch (e) {}
               try { console.debug('semantic question-batch result', { batchSize: batch.length, duration_ms: durBatch, matches: (sf.matches || []).filter(Boolean).length }); } catch (e) {}
-                if (Array.isArray(sf.similarities)) {
-                  batch.forEach((t, j) => {
-                    const sc = Number(sf.similarities[j] ?? 0);
-                    const prev = questionToScore.get(t) ?? -Infinity;
-                    if (sc > prev) questionToScore.set(t, sc);
-                  });
-                
+              if (Array.isArray(sf.similarities)) {
+                batch.forEach((t, j) => {
+                  const sc = Number(sf.similarities[j] ?? 0);
+                  const prev = questionToScore.get(t) ?? -Infinity;
+                  if (sc > prev) questionToScore.set(t, sc);
+                });
+
                 // if diagnostics provides a sorted 'detailed' array with batch-local indices,
                 // use it to record preferred ordering from the semantic model
                 try {
@@ -291,6 +307,13 @@ router.post('/', async (req, res) => {
           const outRows = questionPassedRows.map(r => {
             const qtxt = String((r?.question || r?.title || r?.content || '')).replace(/\s+/g, ' ').slice(0,2000).trim();
             const qsc = Number(questionToScore.get(qtxt) ?? -Infinity);
+            // attach diagnostics to payload (safe truncation)
+            try {
+              r.payload = r.payload || {};
+              r.payload.diagnostics = Object.assign({}, diagAgg, { threshold: questionThreshold, matches_count: (diagAgg.sample_matches||[]).filter(Boolean).length });
+              r.payload.similarities = [qsc];
+              r.payload.detailed = (diagAgg.detailed || []).slice(0, 20);
+            } catch (e) {}
             return Object.assign({}, r, { semantic_score: qsc });
           });
           return outRows;
@@ -316,6 +339,7 @@ router.post('/', async (req, res) => {
             const startBatch = Date.now();
             const sf = await SemanticSvc.filterBySemanticService(String(safeUserQuery), batch, contentThreshold);
             const durBatch = Date.now() - startBatch;
+            diagAgg.duration_ms += durBatch;
             if (!sf) {
               try { console.warn('semantic content-batch no-response', { batchSize: batch.length, duration_ms: durBatch }); } catch (e) {}
             } else {
@@ -334,6 +358,8 @@ router.post('/', async (req, res) => {
                       if (bi >= 0 && bi < batch.length) {
                         const txt = batch[bi];
                         if (txt && !orderedContentSeq.includes(txt)) orderedContentSeq.push(txt);
+                        const excerpt = String(txt).slice(0,300);
+                        diagAgg.detailed.push({ index: bi, excerpt, score: item.score, match: !!item.match });
                       }
                     })
                   }
@@ -435,12 +461,24 @@ router.post('/', async (req, res) => {
     }
 
     const searchCombined = snippets.map(s => String(s).trim()).filter(Boolean).map(s => `- ${s}`).join('\n');
+    // build contextCombined from available `context` fields in `contents` (preserve order)
+    const contextSnips: string[] = [];
+    for (const cItem of contents) {
+      const ctx = String(cItem?.context || cItem?.payload?.context || '').trim();
+      if (ctx) contextSnips.push(ctx.replace(/\s+/g, ' '));
+      if (contextSnips.length >= resultLimit) break;
+    }
+    const contextCombined = contextSnips.map(s => `- ${s.slice(0, CHAR_LIMIT)}`).join('\n');
     const noResultsMsg = (setting.no_results_message || 'Xin lỗi, tôi không thể tìm thấy thông tin liên quan đến yêu cầu của bạn vào lúc này. Vui lòng thử lại sau.');
 
     let template = String(setting.template);
     const normalizedTemplate = template.replace(/\[USER_QUESTIONS\]/g, '[USER_QUESTIONS]').replace(/\[QDRANT_RESULTS\]/g, '[QDRANT_RESULTS]');
     template = normalizedTemplate;
-    let prompt = String(template).replace(/\[USER_QUESTIONS\]/g, safeUserQuery).replace(/\[QDRANT_RESULTS\]/g, searchCombined);
+    // replace template tokens: USER_QUESTIONS, QDRANT_RESULTS and optional CONTEXT
+    let prompt = String(template)
+      .replace(/\[USER_QUESTIONS\]/g, safeUserQuery)
+      .replace(/\[QDRANT_RESULTS\]/g, searchCombined)
+      .replace(/\[CONTEXT\]/g, contextCombined || '');
     // choose model based on number of results and configured threshold
     let chosenModel = modelPrimary;
     let usedSecondary = false;
