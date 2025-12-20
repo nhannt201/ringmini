@@ -21,6 +21,9 @@ import path from 'path';
 
 const app = express();
 app.use(express.json());
+// encryption middleware for public endpoints (decrypt request and encrypt responses when requested)
+import encryptionMiddleware from '@/middleware/encryption';
+app.use('/api/public', encryptionMiddleware);
 // enable CORS for the frontend dev origin (configurable via CORS_ORIGIN)
 // In development, allow all origins for convenience. In production, use configured origin.
 if (process.env.NODE_ENV !== 'production') {
@@ -31,16 +34,6 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 // API key enforcement: allow public endpoints under /api/public and /api/health without a key.
-// All other /api/* routes require a valid `x-api-key` header or `api_key` query parameter.
-const INTERNAL_KEY = process.env.INTERNAL_API_KEY || process.env.BACKEND_INTERNAL_API_KEY;
-if (!INTERNAL_KEY) {
-  console.error('FATAL: INTERNAL_API_KEY not set. Set INTERNAL_API_KEY or BACKEND_INTERNAL_API_KEY in the environment before starting.');
-  console.error('Refusing to start without a configured INTERNAL_API_KEY to avoid accidental public exposure of internal APIs.');
-  process.exit(1);
-} else {
-  process.env.INTERNAL_API_KEY = INTERNAL_KEY;
-  console.log('Using INTERNAL_API_KEY from environment');
-}
 
 app.use((req, res, next) => {
   // Allow preflight
@@ -72,10 +65,10 @@ app.use('/api/stats', stats);
 app.use('/api/chat/settings', chatSettings);
 app.use('/api/public/chat/settings', publicChatSettings);
 app.use('/api/public/chat', publicChat);
+app.use('/api/public/sample_questions', publicSampleQuestions);
 app.use('/api/chat/history', chatHistory);
 app.use('/api/admin', admin);
 app.use('/api/sample_questions', sampleQuestions);
-app.use('/api/public/sample_questions', publicSampleQuestions);
 
 app.get('/', (req, res) => res.send({ name: 'ringmini backend' }));
 

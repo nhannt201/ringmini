@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { fetchSampleQuestions } from '../api'
 import Logo from './Logo'
 import PromptInput from './PromptInput'
 import Chip from './Chip'
@@ -13,11 +14,8 @@ export default function EmptyPrompt({ input, setInput, onSend, loading, maxQuest
 
   useEffect(()=>{ (async ()=>{
     try{
-      const r = await fetch('/api/public/sample_questions')
-      if (r.ok) {
-        const data = await r.json()
-        if (Array.isArray(data) && data.length>0) setExamples(data.map((d:any)=>String(d.question || d)))
-      }
+      const data = await fetchSampleQuestions()
+      if (Array.isArray(data) && data.length>0) setExamples(data.map((d:any)=>String(d.question || d)))
     }catch(e){}
   })() }, [])
 

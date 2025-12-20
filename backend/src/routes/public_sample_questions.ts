@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import pool from '@/db';
+import { validateEphemeralTokenAndConsume } from '@/services/ephemeral_token';
 import redisClient from '@/services/redis_client';
 
 const router = Router();
@@ -14,7 +15,13 @@ function shuffle<T>(arr: T[]) {
 
 // Public GET random sample questions (limit optional)
 router.get('/', async (req, res) => {
-  const limit = Math.min(10, Math.max(1, Number(req.query.limit) || 3));
+  // require a valid ephemeral token header for public GET
+  const headerToken = String(req.headers['x-rnm-token'] || '');
+  const headerSession = String(req.headers['x-rnm-session'] || '') || undefined;
+  const fingerprint = `${req.ip || ''}|${String(req.headers['user-agent'] || '')}`;
+  if (!await validateEphemeralTokenAndConsume(headerToken, headerSession, fingerprint)) return res.status(403).json({ error: 'invalid or missing token' });
+
+  const limit = Math.min(4, Math.max(1, Number(req.query.limit) || 3));
   try {
     // If Redis available, use a shuffled queue stored in Redis to serve ids without repeats
     if (redisClient) {
@@ -46,7 +53,8 @@ router.get('/', async (req, res) => {
       // If for some reason we couldn't pop any ids (race or empty), fallback to RAND() query
       if (idsToServe.length === 0) {
         const [rows] = await pool.query('SELECT id, question FROM sample_questions ORDER BY RAND() LIMIT ?', [limit]) as any;
-        return res.json(rows || []);
+        const questions = (rows || []).map((r: any) => String(r?.question || r));
+        return res.json(questions);
       }
 
       // Fetch rows for popped ids preserving the order using FIELD()
@@ -55,12 +63,14 @@ router.get('/', async (req, res) => {
       // duplicate params array because FIELD(...) needs same ordering
       const params = [...idsToServe, ...idsToServe];
       const [rows] = await pool.query(sql, params) as any;
-      return res.json(rows || []);
+      const questions = (rows || []).map((r: any) => String(r?.question || r));
+      return res.json(questions);
     }
 
-    // Fallback when Redis not configured: previous behavior
+    // Fallback when Redis not configured: return array of question strings
     const [rows] = await pool.query('SELECT id, question FROM sample_questions ORDER BY RAND() LIMIT ?', [limit]) as any;
-    res.json(rows || []);
+    const questions = (rows || []).map((r: any) => String(r?.question || r));
+    res.json(questions);
   } catch (e:any) {
     res.status(500).json({ error: 'failed', detail: e?.message || String(e) });
   }

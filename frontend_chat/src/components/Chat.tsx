@@ -1,7 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { postChat, fetchChatSettings } from '../api'
-import { isLikelyMarkdown, renderMarkdown } from '../utils/markdown'
-import { linkifyRender } from '../utils/linkify'
+import { postChat, fetchChatSettings, fetchSampleQuestions } from '../api'
 import EmptyPrompt from './EmptyPrompt'
 import ChatShell from './ChatShell'
 import Logo from './Logo'
@@ -76,10 +74,12 @@ export default function Chat() {
   const prevChipsVisibleRef = useRef(false)
   const fetchExamples = async () => {
     try{
-      const r = await fetch('/api/public/sample_questions')
-      if (r.ok) {
-        const data = await r.json()
-        if (Array.isArray(data) && data.length>0) setExamples(data.map((d:any)=>String(d.question || d)))
+      const data = await fetchSampleQuestions()
+      try { console.debug('fetchExamples: received', data && (Array.isArray(data) ? data.length : Object.keys(data || {}).length)); } catch {}
+      if (Array.isArray(data) && data.length>0) {
+        setExamples(data.map((d:any)=>String(d.question || d)))
+      } else {
+        try { console.debug('fetchExamples: no example data', data); } catch {}
       }
     }catch(e){}
   }
@@ -402,11 +402,10 @@ export default function Chat() {
               setStreamElapsedSec(null)
             }
           } catch (err: any) {
-            if (!abortByUserRef.current) {
-              // push structured, user-friendly error message with retry metadata
-              setMessages(m => [...m, { role: 'assistant', text: 'Đã xảy ra sự cố khi xử lý luồng trả lời.', meta: { error: true, canRetry: true, retryFor: q } }])
-              errorHandled = true
-            }
+            // mark handled so outer catch won't add duplicate messages
+            try { (err as any).handled = true } catch {}
+            // log and rethrow for outer handler
+            try { console.warn('stream parsing error', err); } catch {}
             throw err
           }
         }
@@ -476,6 +475,7 @@ export default function Chat() {
     window.addEventListener('beforeunload', h)
     return () => { window.removeEventListener('beforeunload', h); try { controllerRef.current?.abort() } catch {} }
   }, [])
+
 
   return (
     <div className={`chat-root ${messages.length ? 'with-messages' : 'empty'}`}>
