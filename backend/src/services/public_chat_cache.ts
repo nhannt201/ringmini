@@ -76,7 +76,7 @@ export async function streamCachedResponse(res: any, text: string, titles: any[]
     try { res.setHeader('X-Accel-Buffering', 'no'); } catch (e) {}
     try { (res as any).socket?.setTimeout(0); } catch (e) {}
     res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
 

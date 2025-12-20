@@ -523,7 +523,7 @@ router.post('/', async (req, res) => {
       try { req.socket?.setTimeout(0); } catch (e) { }
       try { (res as any).socket?.setTimeout(0); } catch (e) { }
       res.setHeader('Content-Type', 'text/event-stream');
-      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
       res.setHeader('Connection', 'keep-alive');
       res.flushHeaders?.();
 

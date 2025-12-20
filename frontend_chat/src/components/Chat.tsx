@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { encodeForStorage, decodeFromStorage } from '../utils/storage_crypto'
-import { postChat, fetchChatSettings, fetchSampleQuestions } from '../api'
+import { postChat, postChatStreamXHR, fetchChatSettings, fetchSampleQuestions } from '../api'
 import EmptyPrompt from './EmptyPrompt'
 import ChatShell from './ChatShell'
 import Logo from './Logo'
@@ -236,18 +236,11 @@ export default function Chat() {
       }
 
       const reader = resp.body?.getReader()
-      if (!reader) throw new Error('no stream')
       const dec = new TextDecoder()
       let buf = ''
 
-      // prepare analysis id; we will create the analysis bubble only when server indicates a non-cached search
-      // (do not redeclare if already defined earlier in the function)
-
-      while (true) {
-        const { value, done } = await reader.read()
-        if (done) break
-        if (value) buf += dec.decode(value, { stream: true })
-
+      // helper to process accumulated text buffer for SSE-like `event: X\ndata: Y\n\n` blocks
+      const processBuf = () => {
         let idx
         while ((idx = buf.indexOf('\n\n')) !== -1) {
           const chunk = buf.slice(0, idx).trim()
@@ -266,13 +259,10 @@ export default function Chat() {
               const titles = parsed?.titles || []
               const cachedFlag = Boolean(parsed?.cached === true || parsed?.used?.cached === true)
               const cacheId = parsed?.cache_id || parsed?.used?.cache_id || null
-              // update only the most recent analysis bubble to avoid overwriting older analyses
               setMessages(prev => {
                 if (cachedFlag) {
-                  // remove analysis bubbles when cached
                   return prev.filter(pm => pm.meta?.stage !== 'analysis')
                 }
-                // find the last analysis bubble index
                 let lastIndex = -1
                 for (let i = prev.length - 1; i >= 0; i--) {
                   if (prev[i].meta?.stage === 'analysis') { lastIndex = i; break }
@@ -282,64 +272,56 @@ export default function Chat() {
                   copy[lastIndex] = { ...copy[lastIndex], text: 'Đang tìm kiếm thông tin cho câu hỏi...', meta: { ...copy[lastIndex].meta, titles, cached: cachedFlag, cache_id: cacheId } }
                   return copy
                 }
-                // append new analysis bubble at end
                 return [...prev, { id: analysisId, role: 'assistant', text: 'Đang tìm kiếm thông tin cho câu hỏi...', meta: { stage: 'analysis', titles, cached: cachedFlag, cache_id: cacheId } }]
               })
-              // persist this analysis into history when we have titles
-                  try {
-                    if (Array.isArray(titles) && titles.length > 0) {
-                      const normalized = titles.map((t: any) => (typeof t === 'string' ? t : (t && (t.title ?? String(t)))))
-                      setAnalysesHistory(prev => {
-                        try {
-                          const entry = { id: String(analysisId), time: (new Date()).toISOString(), titles: normalized }
-                          const next = [entry, ...prev].slice(0, 50)
-                          try { localStorage.setItem('ringmini_analyses', encodeForStorage(next)) } catch {}
-                          return next
-                        } catch (e) { return prev }
-                      })
-                    }
-                  } catch (e) {}
+              try {
+                if (Array.isArray(titles) && titles.length > 0) {
+                  const normalized = titles.map((t: any) => (typeof t === 'string' ? t : (t && (t.title ?? String(t)))))
+                  setAnalysesHistory(prev => {
+                    try {
+                      const entry = { id: String(analysisId), time: (new Date()).toISOString(), titles: normalized }
+                      const next = [entry, ...prev].slice(0, 50)
+                      try { localStorage.setItem('ringmini_analyses', encodeForStorage(next)) } catch {}
+                      return next
+                    } catch (e) { return prev }
+                  })
+                }
+              } catch (e) {}
             } else if (ev === 'summarizing') {
-                const summId = String(Date.now() + 1)
-                setMessages(prev => {
-                  const exists = prev.some(pm => pm.meta?.stage === 'summarizing')
-                  if (exists) return prev
-                  const next = prev.map(pm => pm.id === analysisId ? ({ ...pm, meta: { ...pm.meta, summarizingId: summId } }) : pm)
-                  // initialize summarizing bubble with default placeholder text to avoid empty UI while streaming starts
-                  return [...next, { id: summId, role: 'assistant', text: '', meta: { stage: 'summarizing' } }]
-                })
-                // start elapsed counter for summarizing bubble
-                currentSummIdRef.current = summId
-                currentSummStartRef.current = Date.now()
-                setStreamElapsedSec(0)
-                if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current) }
-                streamTimerRef.current = window.setInterval(() => {
-                  setStreamElapsedSec(prev => (prev === null ? 1 : prev + 1))
-                }, 1000)
+              const summId = String(Date.now() + 1)
+              setMessages(prev => {
+                const exists = prev.some(pm => pm.meta?.stage === 'summarizing')
+                if (exists) return prev
+                const next = prev.map(pm => pm.id === analysisId ? ({ ...pm, meta: { ...pm.meta, summarizingId: summId } }) : pm)
+                return [...next, { id: summId, role: 'assistant', text: '', meta: { stage: 'summarizing' } }]
+              })
+              currentSummIdRef.current = summId
+              currentSummStartRef.current = Date.now()
+              setStreamElapsedSec(0)
+              if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current) }
+              streamTimerRef.current = window.setInterval(() => {
+                setStreamElapsedSec(prev => (prev === null ? 1 : prev + 1))
+              }, 1000)
             } else if (ev === 'stream') {
               const inner = parsed?.chunk ?? parsed
               if (inner) {
-                const s = String(inner||'')
-                const parts = s.split(/\r?\n/).map(l=>l).filter(Boolean)
+                const s = String(inner || '')
+                const parts = s.split(/\r?\n/).map(l => l).filter(Boolean)
                 let appended = ''
                 for (const line of parts) {
                   try {
                     const j = JSON.parse(line)
                     if (j === null) {
-                      // ignore
                     } else if (typeof j === 'object') {
                       appended += (j.response ?? j.text ?? (typeof j === 'string' ? j : ''))
                     } else {
-                      // primitive (number, boolean, string) — append its string form
                       appended += String(j)
                     }
                   } catch {
                     appended += line
                   }
                 }
-                  if (appended) {
-                  // ensure we have a summarizing bubble to append to; if server didn't send a summarizing event,
-                  // create one on-the-fly so streamed chunks are visible.
+                if (appended) {
                   if (!currentSummIdRef.current) {
                     setMessages(prev => {
                       const exists = prev.some(pm => pm.meta?.stage === 'summarizing')
@@ -348,11 +330,10 @@ export default function Chat() {
                         if (ex?.id) currentSummIdRef.current = ex.id
                         return prev
                       }
-                      const summId = String(Date.now() + Math.floor(Math.random()*1000))
+                      const summId = String(Date.now() + Math.floor(Math.random() * 1000))
                       currentSummIdRef.current = summId
                       currentSummStartRef.current = Date.now()
                       setStreamElapsedSec(0)
-                      // initialize with default placeholder so UI shows something immediately
                       if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current) }
                       streamTimerRef.current = window.setInterval(() => { setStreamElapsedSec(prev => (prev === null ? 1 : prev + 1)) }, 1000)
                       return [...prev, { id: summId, role: 'assistant', text: 'Đang tổng hợp...', meta: { stage: 'summarizing' } }]
@@ -362,8 +343,6 @@ export default function Chat() {
                   setMessages(prev => prev.map(pm => {
                     if (targetId ? pm.id === targetId : pm.meta?.stage === 'summarizing') {
                       const current = pm.text ?? ''
-                      // If appended chunk starts with a digit and current does not end with whitespace,
-                      // add a single space to avoid accidental token joining like "word1"+"2" -> "word12".
                       const startsWithDigit = typeof appended === 'string' && /^[0-9]/.test(appended)
                       const endsWithSpace = /\s$/.test(current)
                       const spacer = (startsWithDigit && current.length > 0 && !endsWithSpace) ? ' ' : ''
@@ -376,7 +355,6 @@ export default function Chat() {
               }
             } else if (ev === 'done') {
               const res = parsed
-              // compute elapsed based on start time (more reliable) and persist into bubble meta
               const start = currentSummStartRef.current
               const computed = start ? Math.round((Date.now() - start) / 1000) : (streamElapsedSec ?? null)
               const elapsed = computed
@@ -399,18 +377,53 @@ export default function Chat() {
                 if (!found) return [...next, { id: summId || String(Date.now() + 2), role: 'assistant', text: res?.response || 'Không có phản hồi', meta: { ...(res?.used || {}), elapsedSec: elapsed } }]
                 return next
               })
-              // stop showing live streamElapsedSec after we've persisted it
               setStreamElapsedSec(null)
             }
           } catch (err: any) {
-            // mark handled so outer catch won't add duplicate messages
             try { (err as any).handled = true } catch {}
-            // log and rethrow for outer handler
             try { console.warn('stream parsing error', err); } catch {}
             throw err
           }
         }
       }
+
+      // If reader exists, attempt fetch streaming. If first chunk doesn't arrive quickly, fallback to XHR for mobile browsers.
+      if (reader) {
+        // wait for first chunk briefly
+        const firstRead = reader.read()
+        const first = await Promise.race([firstRead, new Promise(resolve => setTimeout(() => resolve('timeout'), 700))])
+        if (first === 'timeout') {
+          // abort fetch and use XHR fallback
+          try { controller.abort() } catch {}
+          // XHR will call onChunk repeatedly with partial text
+          const abortXhr = postChatStreamXHR({ query: q, stream: true, use_cache: useCache }, (txt) => {
+            try { buf += txt } catch {}
+            try { processBuf() } catch (e) {}
+          }, undefined, (err) => { throw err })
+          // ensure abort cleans up if user cancels
+          controllerRef.current = { abort: () => { abortXhr(); } } as any
+        } else {
+          // handle the first read result and then loop
+          const fr = first as any
+          if (fr && fr.value) buf += dec.decode(fr.value, { stream: true })
+          try { processBuf() } catch (e) {}
+          while (true) {
+            const { value, done } = await reader.read()
+            if (done) break
+            if (value) buf += dec.decode(value, { stream: true })
+            try { processBuf() } catch (e) {}
+          }
+        }
+      } else {
+        // no reader available, fallback to XHR streaming
+        const abortXhr = postChatStreamXHR({ query: q, stream: true, use_cache: useCache }, (txt) => {
+          try { buf += txt } catch {}
+          try { processBuf() } catch (e) {}
+        }, undefined, (err) => { throw err })
+        controllerRef.current = { abort: () => { abortXhr(); } } as any
+      }
+
+      // streaming handled above via the fetch reader or XHR fallback; parsing is done by `processBuf`.
     } catch (e: any) {
       if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current); streamTimerRef.current = null }
       setStreamElapsedSec(null)

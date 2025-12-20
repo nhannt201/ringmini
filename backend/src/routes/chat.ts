@@ -130,8 +130,9 @@ router.post('/', async (req, res) => {
 
     // support optional streaming via SSE if requested
     if (req.body && req.body.stream) {
+      try { res.setHeader('X-Accel-Buffering', 'no'); } catch (e) {}
       res.setHeader('Content-Type', 'text/event-stream');
-      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
       res.setHeader('Connection', 'keep-alive');
       res.flushHeaders?.();
 

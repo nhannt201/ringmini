@@ -94,6 +94,68 @@ export async function postChat(payload: any, signal?: AbortSignal) {
   return resp
 }
 
+// XHR-based streaming fallback for mobile browsers that buffer fetch streams (e.g. some Safari versions).
+// Calls `onChunk` with incremental text chunks and `onDone` when complete. Returns an abort function.
+export function postChatStreamXHR(payload: any, onChunk: (txt: string) => void, onDone?: (finalText?: string) => void, onError?: (err: any) => void) {
+  let aborted = false
+  const xhr = new XMLHttpRequest()
+  ;(async () => {
+    try {
+      const safe: any = { query: payload.query, stream: !!payload.stream }
+      if (payload.use_cache !== undefined) safe.use_cache = !!payload.use_cache
+      const session = (typeof localStorage !== 'undefined') ? (localStorage.getItem('ringmini_session') || '') : ''
+      const token = await fetchEphemeralToken(session)
+      const headers: any = { 'Content-Type': 'application/json' }
+      if (token) headers['X-RNM-TOKEN'] = token
+      if (session) headers['X-RNM-SESSION'] = session
+
+      let bodyToSend: any = safe
+      if (token) {
+        try {
+          const json = JSON.stringify(safe)
+          const pwBuf = new TextEncoder().encode(token)
+          const hash = await crypto.subtle.digest('SHA-256', pwBuf)
+          const key = await crypto.subtle.importKey('raw', hash, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
+          const iv = crypto.getRandomValues(new Uint8Array(12))
+          const encBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(json))
+          const ivAndCt = new Uint8Array(iv.byteLength + encBuf.byteLength)
+          ivAndCt.set(iv, 0)
+          ivAndCt.set(new Uint8Array(encBuf), iv.byteLength)
+          bodyToSend = { data: btoa(String.fromCharCode(...Array.from(ivAndCt))) }
+          headers['X-ENCRYPTED'] = '1'
+        } catch (e) {
+          bodyToSend = safe
+        }
+      }
+
+      xhr.open('POST', '/api/public/chat', true)
+      Object.entries(headers).forEach(([k, v]) => xhr.setRequestHeader(k, String(v)))
+      xhr.responseType = 'text'
+      let lastIndex = 0
+      xhr.onprogress = () => {
+        if (aborted) return
+        const text = xhr.responseText.slice(lastIndex)
+        lastIndex = xhr.responseText.length
+        if (text) onChunk(text)
+      }
+      xhr.onload = () => {
+        if (aborted) return
+        try { onDone?.(xhr.responseText) } catch (e) {}
+      }
+      xhr.onerror = () => { if (!aborted) onError?.(new Error('XHR stream error')) }
+      xhr.ontimeout = () => { if (!aborted) onError?.(new Error('XHR timeout')) }
+      xhr.send(JSON.stringify(bodyToSend))
+    } catch (err) {
+      try { onError?.(err) } catch {}
+    }
+  })()
+
+  return () => {
+    aborted = true
+    try { xhr.abort() } catch {}
+  }
+}
+
 async function fetchEphemeralToken(session?: string, signal?: AbortSignal) {
   try {
     const headers: any = {}
