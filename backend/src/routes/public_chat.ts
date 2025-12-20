@@ -13,6 +13,20 @@ import SemanticSvc from '@/services/semantic_filter';
 import _ from 'lodash';
 import type ChatSettings from '@/types/chatSettings';
 
+// Explicit content row type returned from DB queries
+type ContentRow = {
+  id?: number;
+  content_id?: number;
+  title?: string;
+  content?: string;
+  context?: string;
+  category_id?: number;
+  collection_id?: number;
+  payload?: Record<string, any>;
+  semantic_score?: number;
+  question?: string;
+};
+
 const router = Router();
 
 // GET /api/public/chat/token - return a short-lived single-use token for client use
@@ -189,7 +203,7 @@ router.post('/', async (req, res) => {
     }
 
     // when searching across collections, normalized items include collection_id/collection_type
-    let contents: any[] = [];
+    let contents: ContentRow[] = [];
     // finalNormalized is no longer used; ordering is preserved in `contents` based on
     // semantic service diagnostics. Keep placeholder variable removed.
     
@@ -203,7 +217,7 @@ router.post('/', async (req, res) => {
       }
       const allContents: any[] = []
       // helper: dedupe texts, call semantic service in batches, return filtered rows
-      async function filterRowsBySemantic(rowsArr: any[]): Promise<any[]> {
+      async function filterRowsBySemantic(rowsArr: ContentRow[]): Promise<ContentRow[]> {
         if (!rowsArr || rowsArr.length === 0) return [];
         // First pass: compare user question -> stored question/title/content
         const questionTexts: string[] = rowsArr.map(r => String((r?.question || r?.title || r?.content || '')).replace(/\s+/g, ' ').slice(0,2000).trim());
@@ -398,14 +412,15 @@ router.post('/', async (req, res) => {
       for (const key of Object.keys(byCollection)) {
         const ids = byCollection[key]
         if (!ids.length) continue
-        if (key === 'default') {
+          if (key === 'default') {
           // single-collection case: find by id only
           const params: any[] = [...ids]
           let whereClause = `c.id IN (${ids.map(() => '?').join(',')})`
           if (categoryId) { whereClause += ' AND c.category_id = ?'; params.push(categoryId); }
           const [rows] = await pool.query(`SELECT c.*, cat.name AS category_name FROM contents c LEFT JOIN categories cat ON c.category_id = cat.id WHERE ${whereClause}`, params);
+          // typed rows array from DB
           // @ts-ignore
-          const rowsArr = (rows as any[])
+          const rowsArr = (rows as ContentRow[])
           try {
             const filtered = await filterRowsBySemantic(rowsArr);
             allContents.push(...filtered);
@@ -420,8 +435,9 @@ router.post('/', async (req, res) => {
           let sql = `SELECT c.*, cat.name AS category_name FROM contents c LEFT JOIN categories cat ON c.category_id = cat.id WHERE c.collection_id = ? AND c.id IN (${placeholders})`
           if (categoryId) { sql += ' AND c.category_id = ?'; params.push(categoryId); }
           const [rows] = await pool.query(sql, params)
+          // typed rows array from DB
           // @ts-ignore
-          const rowsArr = (rows as any[])
+          const rowsArr = (rows as ContentRow[])
           try {
             const filtered = await filterRowsBySemantic(rowsArr);
             allContents.push(...filtered);
@@ -439,14 +455,19 @@ router.post('/', async (req, res) => {
 
 
 
-    // build snippets for model input (server-side only) but do not expose them to client
+    // build snippets for model input (server-side only) and collect contexts when present
     const snippets: string[] = [];
     let totalChars = 0;
     const CHAR_LIMIT = 4500;
     for (const cItem of contents) {
       if (snippets.length >= resultLimit) break;
-      const text = (cItem?.content || cItem.payload?.text || cItem.payload?.description || cItem.payload?.vector_content || cItem.payload?.vector_answer || cItem.payload?.vector_text || '').toString().trim();
-      if (!text) continue;
+      // use explicit fields from DB rows; do not probe payload structure
+      const ctx = String(cItem?.context || '').trim();
+      const contentText = String(cItem?.content || '').trim();
+      if (!contentText) continue;
+      // inline context directly into the snippet; no separate collection needed
+      let text = contentText;
+      if (ctx) text = `${contentText} Bối cảnh: ${ctx} `;
       const trimmed = text.replace(/\s+/g, ' ').slice(0, CHAR_LIMIT);
       if (totalChars + trimmed.length > CHAR_LIMIT) {
         const remaining = CHAR_LIMIT - totalChars;
@@ -461,14 +482,7 @@ router.post('/', async (req, res) => {
     }
 
     const searchCombined = snippets.map(s => String(s).trim()).filter(Boolean).map(s => `- ${s}`).join('\n');
-    // build contextCombined from available `context` fields in `contents` (preserve order)
-    const contextSnips: string[] = [];
-    for (const cItem of contents) {
-      const ctx = String(cItem?.context || cItem?.payload?.context || '').trim();
-      if (ctx) contextSnips.push(ctx.replace(/\s+/g, ' '));
-      if (contextSnips.length >= resultLimit) break;
-    }
-    const contextCombined = contextSnips.map(s => `- ${s.slice(0, CHAR_LIMIT)}`).join('\n');
+    // no separate contextCombined: contexts are embedded into QDRANT_RESULTS (snippets)
     const noResultsMsg = (setting.no_results_message || 'Xin lỗi, tôi không thể tìm thấy thông tin liên quan đến yêu cầu của bạn vào lúc này. Vui lòng thử lại sau.');
 
     let template = String(setting.template);
@@ -478,7 +492,6 @@ router.post('/', async (req, res) => {
     let prompt = String(template)
       .replace(/\[USER_QUESTIONS\]/g, safeUserQuery)
       .replace(/\[QDRANT_RESULTS\]/g, searchCombined)
-      .replace(/\[CONTEXT\]/g, contextCombined || '');
     // choose model based on number of results and configured threshold
     let chosenModel = modelPrimary;
     let usedSecondary = false;
