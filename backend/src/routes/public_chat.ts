@@ -543,9 +543,8 @@ router.post('/', async (req, res) => {
       // send analysis event with titles and excerpts in the same order as `contents`.
       // `filterRowsBySemantic` attempts to preserve semantic-service ordering.
       const titles = (contents || []).map((c: any) => {
-        const score = (c && typeof c.semantic_score !== 'undefined') ? Number(c.semantic_score) : null;
         const excerpt = String(c?.question || c?.title || c?.content || '').slice(0, 300).trim();
-        return { title: c?.title || null, score, excerpt };
+        return { title: c?.title || null, excerpt };
       }).filter((t: any) => t.title);
       res.write(`event: analysis\ndata: ${JSON.stringify({ titles, truncated, used_secondary: usedSecondary })}\n\n`);
 

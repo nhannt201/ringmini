@@ -80,7 +80,9 @@ export async function streamCachedResponse(res: any, text: string, titles: any[]
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
 
-    res.write(`event: analysis\ndata: ${JSON.stringify({ titles: titles || [], cached: true, cache_id: cacheId })}\n\n`);
+    // ensure we don't leak score information in analysis streaming
+    const safeTitles = (titles || []).map((t: any) => ({ title: t?.title || null, excerpt: t?.excerpt || null })).filter((t: any) => t.title);
+    res.write(`event: analysis\ndata: ${JSON.stringify({ titles: safeTitles, cached: true, cache_id: cacheId })}\n\n`);
     res.write(`event: summarizing\ndata: ${JSON.stringify({ status: 'summarizing', cached: true })}\n\n`);
     const CHUNK = Number(PUBLIC_CHAT_CACHE_CHUNK_SIZE) || 256;
     const DELAY = Number(PUBLIC_CHAT_CACHE_CHUNK_DELAY_MS) || 15;
