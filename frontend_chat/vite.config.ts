@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   server: {
     port: 5174,
@@ -13,6 +13,13 @@ export default defineConfig({
         secure: false,
       },
     },
+  },
+  // Enable CSS Modules with short hashed class names in production builds.
+  css: {
+    modules: {
+      // Use readable names during development, short hashes in production
+      generateScopedName: mode === 'production' ? '[hash:base64:6]' : '[name]__[local]'
+    }
   },
   build: {
     chunkSizeWarningLimit: 1000, // tăng từ 500kB lên 1000kB
@@ -26,4 +33,4 @@ export default defineConfig({
       }
     }
   }
-})
+}))

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { encodeForStorage, decodeFromStorage } from '../utils/storage_crypto'
 import { postChat, fetchChatSettings, fetchSampleQuestions } from '../api'
 import EmptyPrompt from './EmptyPrompt'
 import ChatShell from './ChatShell'
@@ -90,7 +91,7 @@ export default function Chat() {
     try {
       const raw = localStorage.getItem('ringmini_analyses')
       if (raw) {
-        const parsed = JSON.parse(raw)
+        const parsed = decodeFromStorage(raw) ?? (JSON.parse(raw) as any)
         if (Array.isArray(parsed)) setAnalysesHistory(parsed)
       }
     } catch {}
@@ -122,7 +123,7 @@ export default function Chat() {
     try {
       const raw = localStorage.getItem('ringmini_chat_history')
       if (raw) {
-        const parsed = JSON.parse(raw)
+        const parsed = decodeFromStorage(raw) ?? (JSON.parse(raw) as any)
         if (Array.isArray(parsed) && parsed.length > 0) setMessages(parsed)
       }
     } catch (err) {
@@ -132,7 +133,7 @@ export default function Chat() {
 
   // persist messages to localStorage so history is restored across reloads
   useEffect(() => {
-    try { localStorage.setItem('ringmini_chat_history', JSON.stringify(messages || [])) } catch {}
+    try { localStorage.setItem('ringmini_chat_history', encodeForStorage(messages || [])) } catch {}
   }, [messages])
 
   // stagger in title chips when leftAnalysis updates
@@ -285,19 +286,19 @@ export default function Chat() {
                 return [...prev, { id: analysisId, role: 'assistant', text: 'Đang tìm kiếm thông tin cho câu hỏi...', meta: { stage: 'analysis', titles, cached: cachedFlag, cache_id: cacheId } }]
               })
               // persist this analysis into history when we have titles
-              try {
-                if (Array.isArray(titles) && titles.length > 0) {
-                  const normalized = titles.map((t: any) => (typeof t === 'string' ? t : (t && (t.title ?? String(t)))))
-                  setAnalysesHistory(prev => {
-                    try {
-                      const entry = { id: String(analysisId), time: (new Date()).toISOString(), titles: normalized }
-                      const next = [entry, ...prev].slice(0, 50)
-                      try { localStorage.setItem('ringmini_analyses', JSON.stringify(next)) } catch {}
-                      return next
-                    } catch (e) { return prev }
-                  })
-                }
-              } catch (e) {}
+                  try {
+                    if (Array.isArray(titles) && titles.length > 0) {
+                      const normalized = titles.map((t: any) => (typeof t === 'string' ? t : (t && (t.title ?? String(t)))))
+                      setAnalysesHistory(prev => {
+                        try {
+                          const entry = { id: String(analysisId), time: (new Date()).toISOString(), titles: normalized }
+                          const next = [entry, ...prev].slice(0, 50)
+                          try { localStorage.setItem('ringmini_analyses', encodeForStorage(next)) } catch {}
+                          return next
+                        } catch (e) { return prev }
+                      })
+                    }
+                  } catch (e) {}
             } else if (ev === 'summarizing') {
                 const summId = String(Date.now() + 1)
                 setMessages(prev => {
