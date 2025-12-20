@@ -3,7 +3,7 @@ import pool from '@/db';
 import crypto from 'crypto';
 import { embedText } from '@/services/ollama';
 import { createEphemeralToken, validateEphemeralTokenAndConsume } from '@/services/ephemeral_token';
-import { searchVectors, getCollectionInfo, chooseVectorName, upsertPoint, createQdrantCollection } from '@/services/qdrant';
+import { searchVectors, getCollectionInfo, chooseVectorName, chooseVectorNameBySize, upsertPoint, createQdrantCollection, scrollPoints } from '@/services/qdrant';
 import redisClient from '@/services/redis_client';
 import { PUBLIC_CHAT_CACHE_TTL_SECONDS } from '@/config';
 import { sanitizeForPrompt, parseStreamedText, extractResponse, extractResponseNonStream } from './public_chat_helpers';
@@ -117,7 +117,7 @@ router.post('/', async (req, res) => {
     // --- check semantic cache (Qdrant + Redis) for fast replies ---
     const useCacheFlag = (req.body && typeof req.body.use_cache !== 'undefined') ? Boolean(req.body.use_cache) : true;
     try {
-      if (redisClient && useCacheFlag) {
+      if (useCacheFlag) {
         const cacheCollection = 'public_chat_cache';
         try {
           await CacheSvc.ensureCacheCollection(cacheCollection, Array.isArray(vector) ? vector.length : 768);
@@ -125,12 +125,20 @@ router.post('/', async (req, res) => {
           if (hit) {
             const cacheId = hit.payload?.cache_id ?? hit.payload?.cacheId ?? null;
             if (cacheId) {
-              const cached = await CacheSvc.getCachedText(cacheId);
+              // prefer Redis cached text when available, otherwise fall back to qdrant payload field
+              let cached: string | null = null;
+              try {
+                if (redisClient) cached = await CacheSvc.getCachedText(cacheId);
+              } catch (e) { cached = null }
+              if (!cached) {
+                cached = String(hit.payload?.text ?? hit.payload?.cached_text ?? hit.payload?.response ?? '') || null;
+                if (cached === 'null' || cached === '') cached = null;
+              }
               if (cached) {
                 // prepare titles
                 let titles: any[] = [];
                 try {
-                    if (!publicAll && qName) {
+                  if (!publicAll && qName) {
                     const infoQ = await getCollectionInfo(qName as string);
                     const vNameQ = chooseVectorName(infoQ, 'vector_question');
                     const qresQ = await searchVectors(qName as string, vector, resultLimit, scoreThreshold, vNameQ);
@@ -564,38 +572,50 @@ router.post('/', async (req, res) => {
       const finalResponse = extractResponse(processedFinal);
 
       const result = { response: finalResponse, used: { snippetsCount: snippets.length, result_limit: resultLimit, charUsed: totalChars, used_secondary: usedSecondary } };
-      // store in Redis + Qdrant cache (best-effort)
+      // store in Qdrant cache (always attempt) and Redis (if configured) - best-effort
       try {
-        if (redisClient) {
-          const cacheId = crypto.randomUUID();
-          // cache TTL (configurable)
-          await redisClient.set(`public:cache:${cacheId}`, String(finalResponse || ''), 'EX', Number(PUBLIC_CHAT_CACHE_TTL_SECONDS) || 60 * 60);
-            try {
-            const cacheCollection = 'public_chat_cache';
-            // ensure collection exists (best-effort) with detected vector size (MiniLM -> 384)
-            try { await createQdrantCollection(cacheCollection, Array.isArray(vector) ? vector.length : 384, 'vector_question'); } catch (e) { /* ignore create errors */ }
-            // upsert into qdrant cache collection so semantic lookup can find this response for similar queries
-            try {
-              const up = await upsertPoint(cacheCollection, { id: cacheId, vectors: { vector_question: vector }, payload: { cache_id: cacheId, question: String(safeUserQuery).slice(0, 500) } });
-              try { console.debug('qdrant cache upsert ok', { cacheCollection, cacheId, up: up?.data || up }); } catch (e) { }
-              // quick verification search (best-effort)
-              try {
-                const vInfo = await getCollectionInfo(cacheCollection);
-                const vName = chooseVectorName(vInfo, 'vector_question');
-                const verify = await searchVectors(cacheCollection, vector, 1, 0, vName);
-                try { console.debug('qdrant cache verify', { cacheCollection, cacheId, verifyCount: (verify?.result || verify?.points || []).length }); } catch (e) { }
-              } catch (ve) {
-                try { console.warn('qdrant cache verify failed', { cacheCollection, cacheId, err: (ve as any)?.response?.data || (ve as any)?.message || ve }); } catch (e) { }
-              }
-            } catch (qe) {
-              try { console.error('qdrant cache upsert failed', { cacheCollection, cacheId, err: (qe as any)?.response?.data || (qe as any)?.message || qe }); } catch (e) { }
-            }
-          } catch (qeOuter) {
-            // ignore qdrant cache upsert errors
+        const cacheId = crypto.randomUUID();
+        // write to Redis if available (best-effort)
+        try {
+          if (redisClient) {
+            await redisClient.set(`public:cache:${cacheId}`, String(finalResponse || ''), 'EX', Number(PUBLIC_CHAT_CACHE_TTL_SECONDS) || 60 * 60);
           }
+        } catch (re) {
+          // ignore redis errors
         }
-      } catch (re) {
-        // ignore redis errors
+
+        try {
+          const cacheCollection = 'public_chat_cache';
+          try { await createQdrantCollection(cacheCollection, Array.isArray(vector) ? vector.length : 384, 'vector_question'); } catch (e) { /* ignore create errors */ }
+          try {
+            // determine appropriate vector name for upsert based on collection info
+            let vInfo = await getCollectionInfo(cacheCollection);
+            const vName = chooseVectorNameBySize(vInfo, Array.isArray(vector) ? vector.length : null, 'vector_question') || 'vector_question';
+            const vectorsPayload: any = {};
+            vectorsPayload[vName] = vector;
+            const up = await upsertPoint(cacheCollection, { id: cacheId, vectors: vectorsPayload, payload: { cache_id: cacheId, question: String(safeUserQuery).slice(0, 500), text: String(finalResponse || '').slice(0, 6000) } }, vName);
+            try { console.debug('qdrant cache upsert ok', { cacheCollection, cacheId, up: up?.data || up, used_vector_name: vName }); } catch (e) { }
+            try {
+              vInfo = await getCollectionInfo(cacheCollection);
+              const vNameVerify = chooseVectorName(vInfo, 'vector_question');
+              const verify = await searchVectors(cacheCollection, vector, 1, 0, vNameVerify);
+              try { console.debug('qdrant cache verify', { cacheCollection, cacheId, verifyCount: (verify?.result || verify?.points || []).length, verify_shape: vNameVerify, collection_vectors: vInfo?.vectors }); } catch (e) { }
+            } catch (ve) {
+              try { console.warn('qdrant cache verify failed', { cacheCollection, cacheId, err: (ve as any)?.response?.data || (ve as any)?.message || ve }); } catch (e) { }
+              try {
+                // as a last resort, enumerate points to help debugging
+                const pts = await scrollPoints(cacheCollection, 5, true);
+                try { console.debug('qdrant cache post-upsert sample points', { cacheCollection, samplePoints: pts.slice(0,3).map(p => ({ id: p.id, payload: p.payload })) }); } catch (e) {}
+              } catch (ee) {}
+            }
+          } catch (qe) {
+            try { console.error('qdrant cache upsert failed', { cacheCollection, cacheId, err: (qe as any)?.response?.data || (qe as any)?.message || qe }); } catch (e) { }
+          }
+        } catch (qeOuter) {
+          // ignore qdrant cache upsert errors
+        }
+      } catch (e) {
+        // ignore overall cache errors
       }
       res.write(`event: done\ndata: ${JSON.stringify(result)}\n\n`);
       res.end();
@@ -609,27 +629,36 @@ router.post('/', async (req, res) => {
     }
     const answer = await GenSvc.generateWithStream(String(prompt), chosenModel, genTemperature, undefined, genOpts);
     const finalResponse = extractResponseNonStream(answer);
-    // store in Redis + Qdrant cache (best-effort)
+    // store in Qdrant cache (always attempt) and Redis (if configured) - best-effort
     try {
-      if (redisClient) {
-        const cacheId = crypto.randomUUID();
-        // cache TTL (configurable)
-        await redisClient.set(`public:cache:${cacheId}`, String(finalResponse || ''), 'EX', Number(PUBLIC_CHAT_CACHE_TTL_SECONDS) || 60 * 60);
-          try {
-            const cacheCollection = 'public_chat_cache';
-            try { await createQdrantCollection(cacheCollection, Array.isArray(vector) ? vector.length : 384, 'vector_question'); } catch (e) { }
-            try {
-              const up = await upsertPoint(cacheCollection, { id: cacheId, vectors: { vector_question: vector }, payload: { cache_id: cacheId, question: String(safeUserQuery).slice(0, 500) } });
-              try { console.debug('qdrant cache upsert ok', { cacheCollection, cacheId, up: up?.data || up }); } catch (e) { }
-              try {
-                const vInfo = await getCollectionInfo(cacheCollection);
-                const vName = chooseVectorName(vInfo, 'vector_question');
-                const verify = await searchVectors(cacheCollection, vector, 1, 0, vName);
-                try { console.debug('qdrant cache verify', { cacheCollection, cacheId, verifyCount: (verify?.result || verify?.points || []).length }); } catch (e) { }
-              } catch (ve) { try { console.warn('qdrant cache verify failed', { cacheCollection, cacheId, err: (ve as any)?.response?.data || (ve as any)?.message || ve }); } catch (e) { } }
-            } catch (qe) { try { console.error('qdrant cache upsert failed', { cacheCollection, cacheId, err: (qe as any)?.response?.data || (qe as any)?.message || qe }); } catch (e) { } }
-          } catch (qeOuter) { }
+      const cacheId = crypto.randomUUID();
+      // write to Redis if available (best-effort)
+      try {
+        if (redisClient) {
+          await redisClient.set(`public:cache:${cacheId}`, String(finalResponse || ''), 'EX', Number(PUBLIC_CHAT_CACHE_TTL_SECONDS) || 60 * 60);
+        }
+      } catch (re) {
+        // ignore redis errors
       }
+
+      try {
+        const cacheCollection = 'public_chat_cache';
+        try { await createQdrantCollection(cacheCollection, Array.isArray(vector) ? vector.length : 384, 'vector_question'); } catch (e) { }
+        try {
+          let vInfo = await getCollectionInfo(cacheCollection);
+          const vName = chooseVectorNameBySize(vInfo, Array.isArray(vector) ? vector.length : null, 'vector_question') || 'vector_question';
+          const vectorsPayload: any = {};
+          vectorsPayload[vName] = vector;
+          const up = await upsertPoint(cacheCollection, { id: cacheId, vectors: vectorsPayload, payload: { cache_id: cacheId, question: String(safeUserQuery).slice(0, 500), text: String(finalResponse || '').slice(0, 6000) } }, vName);
+          try { console.debug('qdrant cache upsert ok', { cacheCollection, cacheId, up: up?.data || up, used_vector_name: vName }); } catch (e) { }
+          try {
+            vInfo = await getCollectionInfo(cacheCollection);
+            const vNameVerify = chooseVectorName(vInfo, 'vector_question');
+            const verify = await searchVectors(cacheCollection, vector, 1, 0, vNameVerify);
+            try { console.debug('qdrant cache verify', { cacheCollection, cacheId, verifyCount: (verify?.result || verify?.points || []).length, verify_shape: vNameVerify, collection_vectors: vInfo?.vectors }); } catch (e) { }
+          } catch (ve) { try { console.warn('qdrant cache verify failed', { cacheCollection, cacheId, err: (ve as any)?.response?.data || (ve as any)?.message || ve }); } catch (e) { } }
+        } catch (qe) { try { console.error('qdrant cache upsert failed', { cacheCollection, cacheId, err: (qe as any)?.response?.data || (qe as any)?.message || qe }); } catch (e) { } }
+      } catch (qeOuter) { }
     } catch (re) { }
     const result = { response: finalResponse, used: { snippetsCount: snippets.length, result_limit: resultLimit, charUsed: totalChars, used_secondary: usedSecondary } };
     res.json(result);
