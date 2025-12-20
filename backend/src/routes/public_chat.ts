@@ -225,10 +225,11 @@ router.post('/', async (req, res) => {
       }
       const allContents: any[] = []
       // helper: dedupe texts, call semantic service in batches, return filtered rows
-      async function filterRowsBySemantic(rowsArr: ContentRow[]): Promise<ContentRow[]> {
+      // if `titlesOnly` is true, only use the `title`/question field for semantic matching
+      async function filterRowsBySemantic(rowsArr: ContentRow[], titlesOnly = false): Promise<ContentRow[]> {
         if (!rowsArr || rowsArr.length === 0) return [];
         // First pass: compare user question -> stored question/title/content
-        const questionTexts: string[] = rowsArr.map(r => String((r?.question || r?.title || r?.content || '')).replace(/\s+/g, ' ').slice(0,2000).trim());
+        const questionTexts: string[] = rowsArr.map(r => String((titlesOnly ? (r?.title || r?.question) : (r?.question || r?.title || r?.content || ''))).replace(/\s+/g, ' ').slice(0,2000).trim());
         const questionToIndices = new Map<string, number[]>();
         questionTexts.forEach((t, i) => {
           if (!t) return;
@@ -239,7 +240,7 @@ router.post('/', async (req, res) => {
         if (!uniqueQuestions.length) return rowsArr;
 
         const batchSize = Number(setting.semantic_batch_size ?? setting.semanticBatchSize ?? 64);
-        const questionThreshold = Number(setting.semantic_threshold ?? setting.semanticThreshold ?? 0.35);
+        const questionThreshold = titlesOnly ? Number(setting.semantic_promp_threshold ?? setting.semanticPrompThreshold ?? setting.semantic_threshold ?? setting.semanticThreshold ?? 0.35) : Number(setting.semantic_threshold ?? setting.semanticThreshold ?? 0.35);
         // map question text -> best score
         const questionToScore = new Map<string, number>();
         const orderedQuestionSeq: string[] = [];
@@ -322,7 +323,8 @@ router.post('/', async (req, res) => {
         } catch (e) {}
 
         // second pass (optional): require content to also match
-        const requireContent = Boolean(Number(setting.semantic_require_content_match ?? setting.semanticRequireContentMatch ?? 0));
+        // if titlesOnly mode requested, force no second-pass content matching
+        const requireContent = titlesOnly ? false : Boolean(Number(setting.semantic_require_content_match ?? setting.semanticRequireContentMatch ?? 0));
         const contentThreshold = Number(setting.semantic_content_threshold ?? setting.semanticContentThreshold ?? questionThreshold);
         if (!requireContent) {
           // attach per-row semantic_score based on question score
@@ -345,7 +347,7 @@ router.post('/', async (req, res) => {
         const contentToIndices = new Map<string, number[]>();
         Array.from(questionPassedIndices).forEach(i => {
           const r = rowsArr[i];
-          const txt = String((r?.content || r?.title || r?.question || '')).replace(/\s+/g, ' ').slice(0,2000).trim();
+          const txt = String((titlesOnly ? (r?.title || r?.content || r?.question) : (r?.content || r?.title || r?.question || ''))).replace(/\s+/g, ' ').slice(0,2000).trim();
           if (!txt) return;
           if (!contentToIndices.has(txt)) contentToIndices.set(txt, []);
           contentToIndices.get(txt)!.push(i);
@@ -430,7 +432,8 @@ router.post('/', async (req, res) => {
           // @ts-ignore
           const rowsArr = (rows as ContentRow[])
           try {
-            const filtered = await filterRowsBySemantic(rowsArr);
+            const titlesOnlyMode = (rowsArr || []).some(r => String(r?.content || '').trim().startsWith('[PROMP]'));
+            const filtered = await filterRowsBySemantic(rowsArr, titlesOnlyMode);
             allContents.push(...filtered);
           } catch (e) {
             allContents.push(...rowsArr)
@@ -447,7 +450,8 @@ router.post('/', async (req, res) => {
           // @ts-ignore
           const rowsArr = (rows as ContentRow[])
           try {
-            const filtered = await filterRowsBySemantic(rowsArr);
+            const titlesOnlyMode = (rowsArr || []).some(r => String(r?.content || '').trim().startsWith('[PROMP]'));
+            const filtered = await filterRowsBySemantic(rowsArr, titlesOnlyMode);
             allContents.push(...filtered);
           } catch (e) {
             allContents.push(...rowsArr)
@@ -496,10 +500,17 @@ router.post('/', async (req, res) => {
     let template = String(setting.template);
     const normalizedTemplate = template.replace(/\[USER_QUESTIONS\]/g, '[USER_QUESTIONS]').replace(/\[QDRANT_RESULTS\]/g, '[QDRANT_RESULTS]');
     template = normalizedTemplate;
+    // check for special [PROMP] content marker (bypass template/rules)
+    const promRow = (contents || []).find(c => String(c?.content || '').trim().startsWith('[PROMP]'));
+    const directPromptRaw = promRow ? String(promRow.content).replace(/^\s*\[PROMP\]\s*/i, '') : null;
     // replace template tokens: USER_QUESTIONS, QDRANT_RESULTS and optional CONTEXT
-    let prompt = String(template)
-      .replace(/\[USER_QUESTIONS\]/g, safeUserQuery)
-      .replace(/\[QDRANT_RESULTS\]/g, searchCombined)
+    let prompt: string;
+    if (directPromptRaw) {
+      // allow replacing only [USER_QUESTIONS] inside direct prompts (do NOT inject QDRANT_RESULTS)
+      prompt = String(directPromptRaw).replace(/\[USER_QUESTIONS\]/g, String(safeUserQuery));
+    } else {
+      prompt = String(template).replace(/\[USER_QUESTIONS\]/g, safeUserQuery).replace(/\[QDRANT_RESULTS\]/g, searchCombined);
+    }
     // choose model based on number of results and configured threshold
     let chosenModel = modelPrimary;
     let usedSecondary = false;
@@ -511,7 +522,7 @@ router.post('/', async (req, res) => {
       }
     } catch (e) { }
     const guard = 'QUY TẮC: Bạn đóng vai "Nhẫn" và luôn trả lời bằng ngôi thứ nhất, dùng đại từ "tôi". KHÔNG bao giờ dùng các từ hoặc cụm như "Người dùng", "the user", "họ" hoặc bất kỳ tham chiếu bên ngoài nào. Chỉ sử dụng thông tin có trong dữ liệu được cung cấp, KHÔNG suy diễn. Trả lời ngắn gọn, rõ ràng và tập trung đúng câu hỏi nhưng KHÔNG được lược bỏ, đảo ngược hoặc làm sai ý nghĩa gốc của dữ liệu. Nếu dữ liệu cho thấy câu trả lời là "có nhưng có điều kiện" hoặc có giải thích kèm theo thì PHẢI trả lời đầy đủ cả phần chính và phần điều kiện. KHÔNG hỏi lại người dùng. KHÔNG liệt kê. Trả lời bằng MỘT đoạn văn duy nhất, KHÔNG xuống dòng. Chỉ chọn nội dung liên quan nhất câu hỏi để trả lời.';
-    prompt = guard + '\n\n' + prompt;
+    if (!directPromptRaw) prompt = guard + '\n\n' + prompt;
 
     // conservative generation options to reduce hallucination
     const genOpts = { max_tokens: 512, top_p: 0.9, top_k: 80, repeat_penalty: 1.1, num_ctx: 2048 };

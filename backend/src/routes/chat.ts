@@ -120,13 +120,22 @@ router.post('/', async (req, res) => {
       template = normalizedTemplate;
     }
 
-    // replace placeholders with actual values
-    let prompt = String(template);
-    prompt = prompt.replace(/\[USER_QUESTIONS\]/g, String(query));
-    prompt = prompt.replace(/\[QDRANT_RESULTS\]/g, searchCombined);
-    // guard: enforce concise-only output and forbid repeating question or search results
-    const guard = 'QUY TẮC: Chỉ trả về câu trả lời ngắn gọn, trực tiếp và liên quan. KHÔNG lặp lại câu hỏi hoặc nội dung của các kết quả tìm kiếm, KHÔNG chèn nhãn hoặc trích dẫn. Trả về tối đa một câu hoặc một đoạn rất ngắn.';
-    prompt = guard + '\n\n' + prompt;
+    // check for special [PROMP] content marker (bypass template/rules)
+    const promRow = (contents || []).find(c => String(c?.content || '').trim().startsWith('[PROMP]'));
+    const directPromptRaw = promRow ? String(promRow.content).replace(/^\s*\[PROMP\]\s*/i, '') : null;
+    // replace placeholders with actual values (unless overridden by directPrompt)
+    let prompt: string;
+    if (directPromptRaw) {
+      // allow replacing only [USER_QUESTIONS] inside direct prompts (do NOT inject QDRANT_RESULTS)
+      prompt = String(directPromptRaw).replace(/\[USER_QUESTIONS\]/g, String(query));
+    } else {
+      prompt = String(template);
+      prompt = prompt.replace(/\[USER_QUESTIONS\]/g, String(query));
+      prompt = prompt.replace(/\[QDRANT_RESULTS\]/g, searchCombined);
+      // guard: enforce concise-only output and forbid repeating question or search results
+      const guard = 'QUY TẮC: Chỉ trả về câu trả lời ngắn gọn, trực tiếp và liên quan. KHÔNG lặp lại câu hỏi hoặc nội dung của các kết quả tìm kiếm, KHÔNG chèn nhãn hoặc trích dẫn. Trả về tối đa một câu hoặc một đoạn rất ngắn.';
+      prompt = guard + '\n\n' + prompt;
+    }
 
     // support optional streaming via SSE if requested
     if (req.body && req.body.stream) {

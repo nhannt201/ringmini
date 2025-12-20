@@ -12,9 +12,11 @@ export interface ChatSettings {
   // semantic tuning
   semantic_batch_size?: number | null;
   semantic_threshold?: number | null;
+  semantic_promp_threshold?: number | null;
   // camelCase aliases for compatibility
   semanticBatchSize?: number | null;
   semanticThreshold?: number | null;
+  semanticPrompThreshold?: number | null;
   // two-stage semantic filtering
   semantic_content_threshold?: number | null;
   semantic_require_content_match?: number | null;
