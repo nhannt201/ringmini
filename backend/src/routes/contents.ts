@@ -10,6 +10,7 @@ router.get('/', async (req, res) => {
   const collectionId = req.query.collectionId as string | undefined;
   const categoryId = req.query.categoryId as string | undefined;
   const q = req.query.q as string | undefined;
+  const field = (req.query.field as string | undefined) || 'all';
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = Math.min(20, Number(req.query.limit) || 20);
   const offset = (page - 1) * limit;
@@ -18,7 +19,19 @@ router.get('/', async (req, res) => {
   const params: any[] = [];
   if (collectionId) { where.push('collection_id = ?'); params.push(collectionId); }
   if (categoryId) { where.push('category_id = ?'); params.push(categoryId); }
-  if (q) { where.push('(title LIKE ? OR content LIKE ?)'); params.push(`%${q}%`, `%${q}%`); }
+  if (q) {
+    if (field === 'title') {
+      where.push('title LIKE ?'); params.push(`%${q}%`);
+    } else if (field === 'question') {
+      where.push('question LIKE ?'); params.push(`%${q}%`);
+    } else if (field === 'context') {
+      where.push('context LIKE ?'); params.push(`%${q}%`);
+    } else {
+      // default: search title, content, question and context
+      where.push('(title LIKE ? OR content LIKE ? OR question LIKE ? OR context LIKE ?)');
+      params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+    }
+  }
   const whereSql = where.length ? ('WHERE ' + where.join(' AND ')) : '';
   const sql = `SELECT * FROM contents ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`;
   params.push(limit, offset);

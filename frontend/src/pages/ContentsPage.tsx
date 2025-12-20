@@ -32,18 +32,19 @@ export default function ContentsPage(){
   })
 
   const [searchText, setSearchText] = useState('')
+  const [searchField, setSearchField] = useState('all')
   useEffect(()=>{ setSearchParams((p)=>{ if (page>1) p.set('page',String(page)); else p.delete('page'); return p }) }, [page])
 
   // reset page when collection or category changes
   useEffect(()=>{ setPage(1); setSearchParams((p)=>{ p.delete('page'); return p }) }, [selected?.id, selectedCategory?.id])
 
   const { data, isLoading } = useQuery({
-    queryKey: ['contents', selected?.id || 'none', selectedCategory?.id || 'all', page, searchText],
+    queryKey: ['contents', selected?.id || 'none', selectedCategory?.id || 'all', page, searchText, searchField],
     enabled: !!selected?.id,
     queryFn: async ()=>{
       const params: any = { collectionId: selected?.id, page, limit: PAGE_SIZE };
       if (selectedCategory?.id) params.categoryId = selectedCategory.id;
-      if (searchText) params.q = searchText;
+      if (searchText) { params.q = searchText; params.field = searchField }
       const r = await api.get('/contents', { params })
       return r.data as any[]
     }
@@ -86,6 +87,12 @@ export default function ContentsPage(){
         <div style={{marginTop:12, marginBottom:12, display:'flex', gap:8, alignItems:'center'}}>
         <button onClick={()=>navigate('/contents/new')}>Tạo nội dung</button>
         <input placeholder="Tìm nhanh" value={searchText} onChange={e=>setSearchText(e.target.value)} style={{width:320}} />
+        <select value={searchField} onChange={e=>setSearchField(e.target.value)} style={{width:160}}>
+          <option value="all">Tất cả</option>
+          <option value="title">Tiêu đề</option>
+          <option value="question">Câu hỏi</option>
+          <option value="context">Bối cảnh</option>
+        </select>
       </div>
 
       {isLoading? <div>Loading...</div> : (
