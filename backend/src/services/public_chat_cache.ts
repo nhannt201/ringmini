@@ -1,6 +1,6 @@
 import redisClient from '@/services/redis_client';
-import { createQdrantCollection, getCollectionInfo, chooseVectorName, chooseVectorNameBySize, searchVectors, deletePoint, scrollPoints } from './qdrant';
-import { PUBLIC_CHAT_CACHE_MIN_SCORE, PUBLIC_CHAT_CACHE_CHUNK_SIZE, PUBLIC_CHAT_CACHE_CHUNK_DELAY_MS, PUBLIC_CHAT_CACHE_TTL_SECONDS } from '@/config';
+import { createQdrantCollection, getCollectionInfo, chooseVectorNameBySize, searchVectors, deletePoint, scrollPoints } from './qdrant';
+import { PUBLIC_CHAT_CACHE_MIN_SCORE, PUBLIC_CHAT_CACHE_CHUNK_SIZE, PUBLIC_CHAT_CACHE_CHUNK_DELAY_MS } from '@/config';
 
 export async function findCacheHit(collection: string, vector: number[]) {
   try {
