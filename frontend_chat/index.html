@@ -24,6 +24,19 @@
   <noscript>
     <p>Trình duyệt của bạn không hỗ trợ JavaScript hoặc đã tắt JavaScript. Vui lòng bật JS để xem nội dung đầy đủ.</p>
   </noscript>
+
+  <script>
+    if (!localStorage.getItem('hasVisited')) {
+      localStorage.setItem('hasVisited', 'true');
+
+      if (!sessionStorage.getItem('reloaded')) {
+        sessionStorage.setItem('reloaded', 'true');
+        setTimeout(() => {
+          location.reload();
+        }, 1500);
+      }
+    } 
+  </script>
 </body>
 
 </html>
