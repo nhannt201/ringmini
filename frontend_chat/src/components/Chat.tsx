@@ -255,6 +255,11 @@ export default function Chat() {
           }
           try {
             const parsed = data ? JSON.parse(data) : null
+            if (ev === 'fallback') {
+              const resp = parsed?.response || parsed || ''
+              setMessages(prev => [...prev, { id: String(Date.now()), role: 'assistant', text: String(resp), meta: { stage: 'fallback' } }])
+              continue
+            }
             if (ev === 'analysis') {
               const titles = parsed?.titles || []
               const cachedFlag = Boolean(parsed?.cached === true || parsed?.used?.cached === true)
@@ -374,6 +379,21 @@ export default function Chat() {
                   }
                   return pm
                 })
+                // If server included an initial_no_results_message (non-stream path), insert it as a separate assistant bubble before the summary
+                if (res?.initial_no_results_message) {
+                  const initial = String(res.initial_no_results_message || '')
+                  const initialMsg: Msg = { id: `nr-${Date.now()}`, role: 'assistant', text: initial, meta: { elapsedSec: null } }
+                  if (!found) return [...next, initialMsg, { id: summId || String(Date.now() + 2), role: 'assistant', text: res?.response || 'Không có phản hồi', meta: { ...(res?.used || {}), elapsedSec: elapsed } }]
+                  // insert initial before the summarizing bubble
+                  const out: typeof next = []
+                  for (const pm of next) {
+                    if (summId ? pm.id === summId : pm.meta?.stage === 'summarizing') {
+                      out.push(initialMsg)
+                      out.push({ id: summId || String(Date.now() + 2), role: 'assistant', text: res?.response || 'Không có phản hồi', meta: { ...(res?.used || {}), elapsedSec: elapsed } })
+                    } else out.push(pm)
+                  }
+                  return out
+                }
                 if (!found) return [...next, { id: summId || String(Date.now() + 2), role: 'assistant', text: res?.response || 'Không có phản hồi', meta: { ...(res?.used || {}), elapsedSec: elapsed } }]
                 return next
               })

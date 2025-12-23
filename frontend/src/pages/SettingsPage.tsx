@@ -14,6 +14,10 @@ export default function SettingsPage(){
   const [modelSecondary, setModelSecondary] = useState('')
   const [modelSwitchThreshold, setModelSwitchThreshold] = useState(5)
   const [noResultsMessage, setNoResultsMessage] = useState('')
+  const [prompFallbackEnabled, setPrompFallbackEnabled] = useState(false)
+  const [prompFallbackMessage, setPrompFallbackMessage] = useState('')
+  const [prompModel, setPrompModel] = useState('')
+  const [prompTemplate, setPrompTemplate] = useState('')
   const [maxQuestionLength, setMaxQuestionLength] = useState(500)
   const [collections, setCollections] = useState<any[]>([])
   const [publicPrimaryCollection, setPublicPrimaryCollection] = useState<string | null>(null)
@@ -34,6 +38,10 @@ export default function SettingsPage(){
       setModelSecondary(d.model_secondary || d.modelSecondary || '')
       setModelSwitchThreshold(d.model_switch_threshold ?? d.modelSwitchThreshold ?? 5)
       setNoResultsMessage(d.no_results_message || d.noResultsMessage || '')
+      setPrompFallbackEnabled(Boolean(d.promp_fallback_enabled ?? d.prompFallbackEnabled ?? false))
+      setPrompFallbackMessage(d.promp_fallback_message || d.prompFallbackMessage || '')
+      setPrompModel(d.promp_model || d.prompModel || '')
+      setPrompTemplate(d.promp_template || d.prompTemplate || '')
       setMaxQuestionLength(d.max_question_length || d.maxQuestionLength || 500)
       setPublicPrimaryCollection(d.public_primary_collection ?? d.publicPrimaryCollection ?? null)
     }catch(e){}
@@ -48,7 +56,7 @@ export default function SettingsPage(){
 
   async function save(){
     try{
-      await api.post('/chat/settings', { template: tpl, result_limit: Number(resultLimit), score_threshold: Number(score), semantic_threshold: Number(semanticThreshold), semantic_content_threshold: Number(semanticContentThreshold), semantic_promp_threshold: Number(semanticPrompThreshold), semantic_batch_size: Number(semanticBatchSize), semantic_require_content_match: semanticRequireContentMatch ? 1 : 0, model, model_secondary: modelSecondary, model_switch_threshold: Number(modelSwitchThreshold), max_question_length: Number(maxQuestionLength), no_results_message: noResultsMessage, public_primary_collection: publicPrimaryCollection })
+      await api.post('/chat/settings', { template: tpl, result_limit: Number(resultLimit), score_threshold: Number(score), semantic_threshold: Number(semanticThreshold), semantic_content_threshold: Number(semanticContentThreshold), semantic_promp_threshold: Number(semanticPrompThreshold), semantic_batch_size: Number(semanticBatchSize), semantic_require_content_match: semanticRequireContentMatch ? 1 : 0, model, model_secondary: modelSecondary, model_switch_threshold: Number(modelSwitchThreshold), max_question_length: Number(maxQuestionLength), no_results_message: noResultsMessage, public_primary_collection: publicPrimaryCollection, promp_fallback_enabled: prompFallbackEnabled ? 1 : 0, promp_fallback_message: prompFallbackMessage || null, promp_model: prompModel || null, promp_template: prompTemplate || null })
       alert('Saved')
     }catch(e:any){ alert('Save failed: ' + (e?.response?.data?.error || e.message)) }
   }
@@ -113,6 +121,27 @@ export default function SettingsPage(){
       <div style={{marginBottom:8}}>
         <div>Thông điệp khi không có kết quả</div>
         <textarea value={noResultsMessage} onChange={e=>setNoResultsMessage(e.target.value)} style={{width:600,height:80}} />
+      </div>
+      <div style={{marginBottom:8}}>
+      </div>
+      <div style={{marginBottom:8}}>
+        <label>
+          <input type="checkbox" checked={prompFallbackEnabled} onChange={e=>setPrompFallbackEnabled(Boolean(e.target.checked))} />{' '}
+          Khi không tìm thấy kết quả: gửi 1 thông điệp tạm thời và tiếp tục gửi PROMP trực tiếp xuống LLM
+        </label>
+      </div>
+      <div style={{marginBottom:8}}>
+        <div>Tin nhắn tạm thời hiển thị cho người dùng trước khi gọi LLM</div>
+        <textarea value={prompFallbackMessage} onChange={e=>setPrompFallbackMessage(e.target.value)} style={{width:600,height:80}} />
+      </div>
+      <div style={{marginBottom:8}}>
+        <div>Tên mô hình cho PROMP trực tiếp</div>
+        <input value={prompModel} onChange={e=>setPrompModel(e.target.value)} style={{width:420}} placeholder="ví dụ: gemma3:270m-it-qat" />
+      </div>
+      <div style={{marginBottom:8}}>
+        <div>Mẫu PROMP trực tiếp (PROMP) — sẽ được gửi xuống LLM không kèm guard/template</div>
+        <div style={{fontSize:12,color:'#666'}}>Sử dụng placeholder [USER_QUESTIONS] để chèn câu hỏi người dùng.</div>
+        <textarea value={prompTemplate} onChange={e=>setPrompTemplate(e.target.value)} style={{width:600,height:120}} />
       </div>
       <div style={{marginBottom:8}}>
         <div>Độ dài tối đa của câu hỏi (ký tự)</div>

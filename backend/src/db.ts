@@ -85,6 +85,10 @@ export async function ensureTables() {
         model_switch_threshold INT DEFAULT 5,
         max_question_length INT DEFAULT 500,
         no_results_message TEXT DEFAULT 'Xin lỗi, tôi không thể tìm thấy thông tin liên quan đến yêu cầu của bạn vào lúc này. Vui lòng thử lại sau.',
+        promp_fallback_enabled TINYINT(1) DEFAULT 0,
+        promp_fallback_message TEXT DEFAULT NULL,
+        promp_model VARCHAR(120) DEFAULT NULL,
+        promp_template TEXT DEFAULT NULL,
         public_primary_collection VARCHAR(180) DEFAULT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       ) ENGINE=InnoDB;
@@ -95,19 +99,23 @@ export async function ensureTables() {
     if ((rows as any[])[0].c === 0) {
       const defaultTemplate = `Bạn là một trợ lý thông minh. Dựa trên câu hỏi của người dùng và kết quả tìm kiếm, hãy tóm tắt thông tin quan trọng nhất liên quan đến câu hỏi. Câu hỏi: [USER_QUESTION] Kết quả tìm kiếm: [QDRANT_RESULTS]. Hãy trả về tóm tắt ngắn gọn, súc tích, chỉ bao gồm những thông tin liên quan trực tiếp đến câu hỏi, loại bỏ thông tin thừa, và trình bày dưới dạng đoạn văn rõ ràng.`;
       const defaultNoResults = 'Xin lỗi, tôi không thể tìm thấy thông tin liên quan đến yêu cầu của bạn vào lúc này. Vui lòng thử lại sau.';
-      await conn.query('INSERT INTO chat_settings (template, result_limit, score_threshold, semantic_threshold, semantic_content_threshold, semantic_promp_threshold, semantic_batch_size, semantic_require_content_match, model, model_secondary, model_switch_threshold, max_question_length, no_results_message, public_primary_collection) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [defaultTemplate, 5, 0.05, 0.35, 0.35, 0.35, 64, 0, 'gemma3:270m-it-qat', null, 5, 500, defaultNoResults, null]);
+      await conn.query('INSERT INTO chat_settings (template, result_limit, score_threshold, semantic_threshold, semantic_content_threshold, semantic_promp_threshold, semantic_batch_size, semantic_require_content_match, model, model_secondary, model_switch_threshold, max_question_length, no_results_message, promp_fallback_enabled, promp_fallback_message, promp_model, promp_template, public_primary_collection) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [defaultTemplate, 5, 0.05, 0.35, 0.35, 0.35, 64, 0, 'gemma3:270m-it-qat', null, 5, 500, defaultNoResults, 0, null, null, null, null]);
     }
 
     // ensure existing installations get the new column with default if missing
     // ensure new columns exist for older installations
+    // legacy fallback_* columns removed; do not re-add them
+      // add promp / fallback columns
+      try { await conn.query('ALTER TABLE chat_settings ADD COLUMN IF NOT EXISTS promp_fallback_enabled TINYINT(1) DEFAULT 0'); } catch (e) { try { await conn.query('ALTER TABLE chat_settings ADD COLUMN promp_fallback_enabled TINYINT(1) DEFAULT 0'); } catch (err) {} }
+      try { await conn.query('ALTER TABLE chat_settings ADD COLUMN IF NOT EXISTS promp_fallback_message TEXT DEFAULT NULL'); } catch (e) { try { await conn.query('ALTER TABLE chat_settings ADD COLUMN promp_fallback_message TEXT'); } catch (err) {} }
+      try { await conn.query('ALTER TABLE chat_settings ADD COLUMN IF NOT EXISTS promp_model VARCHAR(120) DEFAULT NULL'); } catch (e) { try { await conn.query('ALTER TABLE chat_settings ADD COLUMN promp_model VARCHAR(120) DEFAULT NULL'); } catch (err) {} }
+      try { await conn.query('ALTER TABLE chat_settings ADD COLUMN IF NOT EXISTS promp_template TEXT DEFAULT NULL'); } catch (e) { try { await conn.query('ALTER TABLE chat_settings ADD COLUMN promp_template TEXT'); } catch (err) {} }
+
+    // ensure model_secondary column exists (migration helper)
     try {
       await conn.query('ALTER TABLE chat_settings ADD COLUMN IF NOT EXISTS model_secondary VARCHAR(120) DEFAULT NULL');
     } catch (e) {
-      try {
-        await conn.query('ALTER TABLE chat_settings ADD COLUMN model_secondary VARCHAR(120) DEFAULT NULL');
-      } catch (err) {
-        // ignore
-      }
+      try { await conn.query('ALTER TABLE chat_settings ADD COLUMN model_secondary VARCHAR(120) DEFAULT NULL'); } catch (err) { /* ignore */ }
     }
     try {
       await conn.query('ALTER TABLE chat_settings ADD COLUMN IF NOT EXISTS model_switch_threshold INT DEFAULT 5');

@@ -545,10 +545,50 @@ router.post('/', async (req, res) => {
       });
 
       if (!snippets.length) {
-        const result = { response: noResultsMsg, used: { snippetsCount: 0, result_limit: resultLimit, charUsed: 0 } };
-        res.write(`event: done\ndata: ${JSON.stringify(result)}\n\n`);
-        res.end();
-        return;
+        // no semantic hits
+        const fallbackEnabled = Boolean(setting.promp_fallback_enabled ?? setting.prompFallbackEnabled);
+        if (!fallbackEnabled) {
+          const result = { response: noResultsMsg, used: { snippetsCount: 0, result_limit: resultLimit, charUsed: 0 } };
+          res.write(`event: done\ndata: ${JSON.stringify(result)}\n\n`);
+          res.end();
+          return;
+        }
+
+        // fallback: send initial fallback message then stream direct LLM prompt (PROMP)
+        try {
+          const initialFallbackMsg = String(setting.promp_fallback_message ?? setting.prompFallbackMessage ?? noResultsMsg);
+          try { res.write(`event: fallback\ndata: ${JSON.stringify({ response: initialFallbackMsg })}\n\n`); } catch (e) {}
+
+          // build fallback prompt (replace [USER_QUESTIONS]) - use promp_template if set
+          const fallbackTemplate = String(setting.promp_template ?? setting.prompTemplate ?? '[USER_QUESTIONS]');
+          let _fm: any = setting.promp_model ?? setting.prompModel;
+          if (!_fm) _fm = modelPrimary;
+          const fallbackModel = String(_fm);
+          const fallbackPrompt = String(fallbackTemplate).replace(/\[USER_QUESTIONS\]/g, String(safeUserQuery));
+          // small pause to ensure client processes initial chunk
+          try { await new Promise(r => setTimeout(r, 40)); } catch (e) {}
+          let finalAnswer: any = null;
+          try {
+            finalAnswer = await GenSvc.generateWithStream(String(fallbackPrompt), fallbackModel, genTemperature, (chunk) => {
+              try { res.write(`event: stream\ndata: ${JSON.stringify({ chunk })}\n\n`); } catch (e) { }
+            }, genOpts);
+          } catch (genErr) {
+            try { finalAnswer = await GenSvc.generateWithStream(String(fallbackPrompt), fallbackModel, genTemperature, undefined, genOpts); } catch (e) { finalAnswer = '' }
+          }
+
+          const processedFinal = (typeof finalAnswer === 'string') ? parseStreamedText(finalAnswer) : finalAnswer;
+          const finalResponse = extractResponse(processedFinal);
+          const result = { response: finalResponse, used: { snippetsCount: 0, result_limit: resultLimit, charUsed: 0, fallback: true, fallback_model: fallbackModel } };
+          try { res.write(`event: done\ndata: ${JSON.stringify(result)}\n\n`); } catch (e) {}
+          res.end();
+          return;
+        } catch (e) {
+          // fallback failed; return simple no-results
+          const result = { response: noResultsMsg, used: { snippetsCount: 0, result_limit: resultLimit, charUsed: 0 } };
+          try { res.write(`event: done\ndata: ${JSON.stringify(result)}\n\n`); } catch (err) {}
+          try { res.end(); } catch (err) {}
+          return;
+        }
       }
 
       // send analysis event with titles and excerpts in the same order as `contents`.
@@ -634,8 +674,27 @@ router.post('/', async (req, res) => {
 
     // non-streaming: return only final response and used metadata (no rawHits or snippets)
     if (!snippets.length) {
-      const result = { response: noResultsMsg, used: { snippetsCount: 0, result_limit: resultLimit, charUsed: 0 } };
-      return res.json(result);
+      const fallbackEnabled = Boolean(setting.promp_fallback_enabled ?? setting.prompFallbackEnabled);
+      if (!fallbackEnabled) {
+        const result = { response: noResultsMsg, used: { snippetsCount: 0, result_limit: resultLimit, charUsed: 0 } };
+        return res.json(result);
+      }
+      // non-stream fallback: return immediate fallback message and also generate LLM answer
+      const fallbackMsg = String(setting.promp_fallback_message ?? noResultsMsg);
+      const fallbackTemplate = String(setting.promp_template ?? '[USER_QUESTIONS]');
+      let _fm2: any = setting.promp_model ?? setting.prompModel;
+      if (!_fm2) _fm2 = modelPrimary;
+      const fallbackModel = String(_fm2);
+      const fallbackPrompt = String(fallbackTemplate).replace(/\[USER_QUESTIONS\]/g, String(safeUserQuery));
+      try {
+        const answer = await GenSvc.generateWithStream(String(fallbackPrompt), fallbackModel, genTemperature, undefined, genOpts);
+        const finalResponse = extractResponseNonStream(answer);
+        const result = { initial: fallbackMsg, llm: finalResponse, used: { snippetsCount: 0, result_limit: resultLimit, charUsed: 0, fallback: true, fallback_model: fallbackModel } };
+        return res.json(result);
+      } catch (e) {
+        const result = { response: fallbackMsg, used: { snippetsCount: 0, result_limit: resultLimit, charUsed: 0 } };
+        return res.json(result);
+      }
     }
     const answer = await GenSvc.generateWithStream(String(prompt), chosenModel, genTemperature, undefined, genOpts);
     const finalResponse = extractResponseNonStream(answer);

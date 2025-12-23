@@ -28,6 +28,9 @@ export default function ChatShell({ messages, containerRef, currentSummIdRef, st
                     {isAssistant && (m.meta?.cached === true || m.meta?.used?.cached === true || m.meta?.used?.cache_id) ? (
                       <div className="cached-badge" title={m.meta?.used?.cache_id ? `Mã cache: ${m.meta.used.cache_id}` : 'Từ bộ nhớ đệm'}>Từ bộ nhớ đệm</div>
                     ) : null}
+                    {isAssistant && (m.meta?.used?.fallback === true || m.meta?.used?.fallback) ? (
+                      <div className="cached-badge" title={m.meta?.used?.fallback_model ? `Fallback model: ${m.meta.used.fallback_model}` : 'Trợ giúp LLM (fallback)'}>Trợ giúp LLM</div>
+                    ) : null}
                     {isAssistant && (
                       (m.meta?.stage === 'summarizing' && m.id && m.id === currentSummIdRef.current && streamElapsedSec != null && streamElapsedSec > 0) ? (
                         <div style={{fontSize:12, color:'#0b7285', marginLeft:8, marginRight:6}}>({streamElapsedSec} giây)</div>
@@ -79,6 +82,22 @@ export default function ChatShell({ messages, containerRef, currentSummIdRef, st
                             )}
                             {m.id && m.id === currentSummIdRef.current && streamElapsedSec != null && streamElapsedSec > 35 && (
                               <div style={{marginTop:8,color:'#f97316',fontSize:13}}>Máy chủ đang bận hoặc quá tải, tốc độ có thể chậm — vui lòng thử lại nếu chờ quá lâu.</div>
+                            )}
+                          </div>
+                        )
+                      }
+
+                      // fallback: a temporary assistant message shown before a later LLM answer
+                      if (m.meta?.stage === 'fallback') {
+                        const content = (finalText || '').trim()
+                        return (
+                          <div>
+                            {content ? (
+                              <div style={{color:'#333'}}>{linkifyRender(content, m, titleCacheRef, setMessages)}</div>
+                            ) : (
+                              <div style={{textAlign:'center', padding:12, maxWidth:320}}>
+                                <div style={{fontSize:16,fontWeight:700,marginBottom:8,color:'#000'}}>Đang gọi LLM để hỗ trợ.</div>
+                              </div>
                             )}
                           </div>
                         )
