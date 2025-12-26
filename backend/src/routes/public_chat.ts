@@ -61,7 +61,7 @@ router.post('/', async (req, res) => {
     // @ts-ignore
     const setting = ((sets as any[])[0] || {}) as ChatSettings;
     // determine numeric result limit (accept both legacy `topK`/`top_k` and new `result_limit`)
-    const resultLimit = Number(result_limit ?? setting.result_limit  ?? 5);
+    const resultLimit = Number(result_limit ?? setting.result_limit ?? 5);
     if (scoreThreshold === undefined || scoreThreshold === null) scoreThreshold = setting.score_threshold ?? 0.05;
     if (temperature === undefined || temperature === null) temperature = 0;
     const modelPrimary = String(setting.model || 'gemma3:270m-it-qat');
@@ -214,7 +214,7 @@ router.post('/', async (req, res) => {
     let contents: ContentRow[] = [];
     // finalNormalized is no longer used; ordering is preserved in `contents` based on
     // semantic service diagnostics. Keep placeholder variable removed.
-    
+
     if (normalized.length) {
       // group ids by collection_id (if present) otherwise treat as single collection
       const byCollection: Record<string, number[]> = {}
@@ -229,7 +229,7 @@ router.post('/', async (req, res) => {
       async function filterRowsBySemantic(rowsArr: ContentRow[], titlesOnly = false): Promise<ContentRow[]> {
         if (!rowsArr || rowsArr.length === 0) return [];
         // First pass: compare user question -> stored question/title/content
-        const questionTexts: string[] = rowsArr.map(r => String((titlesOnly ? (r?.title || r?.question) : (r?.question || r?.title || r?.content || ''))).replace(/\s+/g, ' ').slice(0,2000).trim());
+        const questionTexts: string[] = rowsArr.map(r => String((titlesOnly ? (r?.title || r?.question) : (r?.question || r?.title || r?.content || ''))).replace(/\s+/g, ' ').slice(0, 2000).trim());
         const questionToIndices = new Map<string, number[]>();
         questionTexts.forEach((t, i) => {
           if (!t) return;
@@ -255,7 +255,7 @@ router.post('/', async (req, res) => {
             const durBatch = Date.now() - startBatch;
             diagAgg.duration_ms += durBatch;
             if (!sf) {
-              try { console.warn('semantic question-batch no-response', { batchSize: batch.length, duration_ms: durBatch }); } catch (e) {}
+              try { console.warn('semantic question-batch no-response', { batchSize: batch.length, duration_ms: durBatch }); } catch (e) { }
             } else {
               // collect sample sims/matches and detailed entries
               try {
@@ -265,12 +265,12 @@ router.post('/', async (req, res) => {
                   // map batch-local indices to actual excerpts
                   for (const it of sf.diagnostics.detailed) {
                     const bi = Number(it?.index ?? -1);
-                    const excerpt = (bi >= 0 && bi < batch.length) ? String(batch[bi]).slice(0, 300) : String(it?.excerpt || '').slice(0,300);
+                    const excerpt = (bi >= 0 && bi < batch.length) ? String(batch[bi]).slice(0, 300) : String(it?.excerpt || '').slice(0, 300);
                     diagAgg.detailed.push({ index: bi, excerpt, score: it.score, match: !!it.match });
                   }
                 }
-              } catch (e) {}
-              try { console.debug('semantic question-batch result', { batchSize: batch.length, duration_ms: durBatch, matches: (sf.matches || []).filter(Boolean).length }); } catch (e) {}
+              } catch (e) { }
+              try { console.debug('semantic question-batch result', { batchSize: batch.length, duration_ms: durBatch, matches: (sf.matches || []).filter(Boolean).length }); } catch (e) { }
               if (Array.isArray(sf.similarities)) {
                 batch.forEach((t, j) => {
                   const sc = Number(sf.similarities[j] ?? 0);
@@ -291,7 +291,7 @@ router.post('/', async (req, res) => {
                       }
                     }
                   }
-                } catch (e) {}
+                } catch (e) { }
               }
             }
           } catch (e) {
@@ -320,7 +320,7 @@ router.post('/', async (req, res) => {
         let questionPassedRows: any[] = questionPassedRowsUnordered;
         try {
           const lastSf = null as any; // placeholder - we collect per-batch ordering below
-        } catch (e) {}
+        } catch (e) { }
 
         // second pass (optional): require content to also match
         // if titlesOnly mode requested, force no second-pass content matching
@@ -329,15 +329,15 @@ router.post('/', async (req, res) => {
         if (!requireContent) {
           // attach per-row semantic_score based on question score
           const outRows = questionPassedRows.map(r => {
-            const qtxt = String((r?.question || r?.title || r?.content || '')).replace(/\s+/g, ' ').slice(0,2000).trim();
+            const qtxt = String((r?.question || r?.title || r?.content || '')).replace(/\s+/g, ' ').slice(0, 2000).trim();
             const qsc = Number(questionToScore.get(qtxt) ?? -Infinity);
             // attach diagnostics to payload (safe truncation)
             try {
               r.payload = r.payload || {};
-              r.payload.diagnostics = Object.assign({}, diagAgg, { threshold: questionThreshold, matches_count: (diagAgg.sample_matches||[]).filter(Boolean).length });
+              r.payload.diagnostics = Object.assign({}, diagAgg, { threshold: questionThreshold, matches_count: (diagAgg.sample_matches || []).filter(Boolean).length });
               r.payload.similarities = [qsc];
               r.payload.detailed = (diagAgg.detailed || []).slice(0, 20);
-            } catch (e) {}
+            } catch (e) { }
             return Object.assign({}, r, { semantic_score: qsc });
           });
           return outRows;
@@ -347,7 +347,7 @@ router.post('/', async (req, res) => {
         const contentToIndices = new Map<string, number[]>();
         Array.from(questionPassedIndices).forEach(i => {
           const r = rowsArr[i];
-          const txt = String((titlesOnly ? (r?.title || r?.content || r?.question) : (r?.content || r?.title || r?.question || ''))).replace(/\s+/g, ' ').slice(0,2000).trim();
+          const txt = String((titlesOnly ? (r?.title || r?.content || r?.question) : (r?.content || r?.title || r?.question || ''))).replace(/\s+/g, ' ').slice(0, 2000).trim();
           if (!txt) return;
           if (!contentToIndices.has(txt)) contentToIndices.set(txt, []);
           contentToIndices.get(txt)!.push(i);
@@ -365,9 +365,9 @@ router.post('/', async (req, res) => {
             const durBatch = Date.now() - startBatch;
             diagAgg.duration_ms += durBatch;
             if (!sf) {
-              try { console.warn('semantic content-batch no-response', { batchSize: batch.length, duration_ms: durBatch }); } catch (e) {}
+              try { console.warn('semantic content-batch no-response', { batchSize: batch.length, duration_ms: durBatch }); } catch (e) { }
             } else {
-              try { console.debug('semantic content-batch result', { batchSize: batch.length, duration_ms: durBatch, matches: (sf.matches || []).filter(Boolean).length }); } catch (e) {}
+              try { console.debug('semantic content-batch result', { batchSize: batch.length, duration_ms: durBatch, matches: (sf.matches || []).filter(Boolean).length }); } catch (e) { }
               if (Array.isArray(sf.similarities)) {
                 batch.forEach((t, j) => {
                   const sc = Number(sf.similarities[j] ?? 0);
@@ -382,15 +382,15 @@ router.post('/', async (req, res) => {
                       if (bi >= 0 && bi < batch.length) {
                         const txt = batch[bi];
                         if (txt && !orderedContentSeq.includes(txt)) orderedContentSeq.push(txt);
-                        const excerpt = String(txt).slice(0,300);
+                        const excerpt = String(txt).slice(0, 300);
                         diagAgg.detailed.push({ index: bi, excerpt, score: item.score, match: !!item.match });
                       }
                     })
                   }
-                } catch (e) {}
+                } catch (e) { }
               }
             }
-          } catch (e) {}
+          } catch (e) { }
           if (uniqueContents.length > batchSize) await new Promise(r => setTimeout(r, 25));
         }
 
@@ -410,7 +410,7 @@ router.post('/', async (req, res) => {
             const r = rowsArr[idx];
             const contentTxt = String(txt);
             const contentScore = Number(contentToScore.get(contentTxt) ?? -Infinity);
-            const questionTxt = String((r?.question || r?.title || r?.content || '')).replace(/\s+/g, ' ').slice(0,2000).trim();
+            const questionTxt = String((r?.question || r?.title || r?.content || '')).replace(/\s+/g, ' ').slice(0, 2000).trim();
             const questionScore = Number(questionToScore.get(questionTxt) ?? -Infinity);
             const best = Math.max(contentScore, questionScore);
             out.push(Object.assign({}, r, { semantic_score: best }));
@@ -422,7 +422,7 @@ router.post('/', async (req, res) => {
       for (const key of Object.keys(byCollection)) {
         const ids = byCollection[key]
         if (!ids.length) continue
-          if (key === 'default') {
+        if (key === 'default') {
           // single-collection case: find by id only
           const params: any[] = [...ids]
           let whereClause = `c.id IN (${ids.map(() => '?').join(',')})`
@@ -524,10 +524,17 @@ router.post('/', async (req, res) => {
     const guard = 'QUY TẮC: Bạn đóng vai "Nhẫn" và luôn trả lời bằng ngôi thứ nhất, dùng đại từ "tôi". KHÔNG bao giờ dùng các từ hoặc cụm như "Người dùng", "the user", "họ" hoặc bất kỳ tham chiếu bên ngoài nào. Chỉ sử dụng thông tin có trong dữ liệu được cung cấp, KHÔNG suy diễn. Trả lời ngắn gọn, rõ ràng và tập trung đúng câu hỏi nhưng KHÔNG được lược bỏ, đảo ngược hoặc làm sai ý nghĩa gốc của dữ liệu. Nếu dữ liệu cho thấy câu trả lời là "có nhưng có điều kiện" hoặc có giải thích kèm theo thì PHẢI trả lời đầy đủ cả phần chính và phần điều kiện. KHÔNG hỏi lại người dùng. KHÔNG liệt kê. Trả lời bằng MỘT đoạn văn duy nhất, KHÔNG xuống dòng. Chỉ chọn nội dung liên quan nhất câu hỏi để trả lời.';
     if (!directPromptRaw) prompt = guard + '\n\n' + prompt;
 
-    // conservative generation options to reduce hallucination
-    const genOpts = { max_tokens: 256, top_p: 0.75, top_k: 40, repeat_penalty: 1.15, num_ctx: 1536 };
-    // force deterministic generation for public API to avoid hallucinations
-    const genTemperature = 0.35;
+    const genOpts = {
+      max_tokens: 256,        // đủ cho phân tích ngắn + trả lời
+      top_p: 0.8,             // mở nhẹ để reasoning không bị nghẹt
+      top_k: 40,              // cho phép nhánh suy luận hợp lý
+      repeat_penalty: 1.15,   // chống lặp chunk RAG
+      num_ctx: 1536           // đủ cho dữ liệu + câu hỏi
+    }
+
+    const genTemperature = 0.4;
+
+
     if (req.body && req.body.stream) {
       // support long-lived streaming: disable proxy buffering and remove socket timeout
       try { res.setHeader('X-Accel-Buffering', 'no'); } catch (e) { }
@@ -557,7 +564,7 @@ router.post('/', async (req, res) => {
         // fallback: send initial fallback message then stream direct LLM prompt (PROMP)
         try {
           const initialFallbackMsg = String(setting.promp_fallback_message ?? setting.prompFallbackMessage ?? noResultsMsg);
-          try { res.write(`event: fallback\ndata: ${JSON.stringify({ response: initialFallbackMsg })}\n\n`); } catch (e) {}
+          try { res.write(`event: fallback\ndata: ${JSON.stringify({ response: initialFallbackMsg })}\n\n`); } catch (e) { }
 
           // build fallback prompt (replace [USER_QUESTIONS]) - use promp_template if set
           const fallbackTemplate = String(setting.promp_template ?? setting.prompTemplate ?? '[USER_QUESTIONS]');
@@ -566,7 +573,7 @@ router.post('/', async (req, res) => {
           const fallbackModel = String(_fm);
           const fallbackPrompt = String(fallbackTemplate).replace(/\[USER_QUESTIONS\]/g, String(safeUserQuery));
           // small pause to ensure client processes initial chunk
-          try { await new Promise(r => setTimeout(r, 40)); } catch (e) {}
+          try { await new Promise(r => setTimeout(r, 40)); } catch (e) { }
           let finalAnswer: any = null;
           try {
             finalAnswer = await GenSvc.generateWithStream(String(fallbackPrompt), fallbackModel, genTemperature, (chunk) => {
@@ -581,14 +588,14 @@ router.post('/', async (req, res) => {
           const processedFinal = (typeof finalAnswer === 'string') ? parseStreamedText(finalAnswer) : finalAnswer;
           const finalResponse = extractResponse(processedFinal);
           const result = { response: finalResponse, used: { snippetsCount: 0, result_limit: resultLimit, charUsed: 0, fallback: true, fallback_model: fallbackModel } };
-          try { res.write(`event: done\ndata: ${JSON.stringify(result)}\n\n`); } catch (e) {}
+          try { res.write(`event: done\ndata: ${JSON.stringify(result)}\n\n`); } catch (e) { }
           res.end();
           return;
         } catch (e) {
           // fallback failed; return simple no-results
           const result = { response: noResultsMsg, used: { snippetsCount: 0, result_limit: resultLimit, charUsed: 0 } };
-          try { res.write(`event: done\ndata: ${JSON.stringify(result)}\n\n`); } catch (err) {}
-          try { res.end(); } catch (err) {}
+          try { res.write(`event: done\ndata: ${JSON.stringify(result)}\n\n`); } catch (err) { }
+          try { res.end(); } catch (err) { }
           return;
         }
       }
@@ -659,8 +666,8 @@ router.post('/', async (req, res) => {
               try {
                 // as a last resort, enumerate points to help debugging
                 const pts = await scrollPoints(cacheCollection, 5, true);
-                try { console.debug('qdrant cache post-upsert sample points', { cacheCollection, samplePoints: pts.slice(0,3).map(p => ({ id: p.id, payload: p.payload })) }); } catch (e) {}
-              } catch (ee) {}
+                try { console.debug('qdrant cache post-upsert sample points', { cacheCollection, samplePoints: pts.slice(0, 3).map(p => ({ id: p.id, payload: p.payload })) }); } catch (e) { }
+              } catch (ee) { }
             }
           } catch (qe) {
             try { console.error('qdrant cache upsert failed', { cacheCollection, cacheId, err: (qe as any)?.response?.data || (qe as any)?.message || qe }); } catch (e) { }

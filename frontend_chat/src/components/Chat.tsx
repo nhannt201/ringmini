@@ -606,6 +606,8 @@ export default function Chat() {
                   if (!extractedThinkingText) return arr
                   const meta: any = { stage: 'thinking', requestId: reqId, collapsed: true, createdAt: Date.now() }
                   if (thinkingElapsed != null && thinkingElapsed > 0) meta.elapsedSec = thinkingElapsed
+                  // Ensure elapsedSec is a stable, positive integer so the UI shows a fixed counter after thinking finishes
+                  if (meta.elapsedSec == null) meta.elapsedSec = 1
                   const newThink: Msg = {
                     id: `think-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
                     role: 'assistant',

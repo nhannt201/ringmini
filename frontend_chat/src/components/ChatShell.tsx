@@ -75,12 +75,8 @@ export default function ChatShell({ messages, containerRef, currentSummIdRef, cu
                     {isAssistant && !hideSummarizingHeader && (() => {
                       // Prefer showing a thinking timer when this is a thinking bubble
                       if (isThinkingStage) {
-                        let t = (isActiveThinking && thinkingElapsedSec != null) ? thinkingElapsedSec : (m.meta?.elapsedSec ?? null)
-                        // fallback: if there's no elapsedSec, but we recorded createdAt, show duration from creation
-                        if (t == null && m.meta?.createdAt) {
-                          try { t = Math.round((Date.now() - Number(m.meta.createdAt)) / 1000) } catch { t = null }
-                        }
-                        // only show positive durations to avoid showing '0 giây'
+                        // Only show the stored elapsed time (live while active, stored after done).
+                        const t = (isActiveThinking && thinkingElapsedSec != null) ? thinkingElapsedSec : (m.meta?.elapsedSec ?? null)
                         return (t != null && t > 0) ? <div style={{fontSize:12, color:'#0b7285', marginLeft:8, marginRight:6}}>({t} giây)</div> : null
                       }
                       if (m.meta?.stage === 'summarizing' && m.id && m.id === currentSummIdRef.current && streamElapsedSec != null && streamElapsedSec > 0) {
