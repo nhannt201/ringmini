@@ -202,8 +202,24 @@ router.post('/', async (req, res) => {
             try {
               const s = chunk instanceof Buffer ? chunk.toString('utf8') : String(chunk)
               acc += s
-              // forward partial chunk to client as `stream` events
-              try { res.write(`event: stream\ndata: ${JSON.stringify({ chunk: s })}\n\n`) } catch (e) {}
+              // attempt to parse JSON lines and emit 'thinking' separately when present
+              const lines = String(s || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+              for (const ln of lines) {
+                try {
+                  const j = JSON.parse(ln)
+                  const thinking = j.thinking || j.thoughts || j.internal_thoughts || j.reasoning
+                  if (typeof thinking === 'string' && thinking.trim()) {
+                    try { res.write(`event: thinking\ndata: ${JSON.stringify({ chunk: thinking })}\n\n`) } catch (e) {}
+                  }
+                  const resp = j.response ?? j.text ?? j.chunk ?? null
+                  if (resp) {
+                    try { res.write(`event: stream\ndata: ${JSON.stringify({ chunk: resp })}\n\n`) } catch (e) {}
+                  }
+                } catch (e) {
+                  // not JSON, forward as stream
+                  try { res.write(`event: stream\ndata: ${JSON.stringify({ chunk: ln })}\n\n`) } catch (err) {}
+                }
+              }
             } catch (e) {
               // ignore
             }

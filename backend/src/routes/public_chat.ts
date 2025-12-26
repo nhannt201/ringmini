@@ -525,9 +525,9 @@ router.post('/', async (req, res) => {
     if (!directPromptRaw) prompt = guard + '\n\n' + prompt;
 
     // conservative generation options to reduce hallucination
-    const genOpts = { max_tokens: 512, top_p: 0.9, top_k: 80, repeat_penalty: 1.1, num_ctx: 2048 };
+    const genOpts = { max_tokens: 256, top_p: 0.75, top_k: 40, repeat_penalty: 1.15, num_ctx: 1536 };
     // force deterministic generation for public API to avoid hallucinations
-    const genTemperature = 0.4;
+    const genTemperature = 0.35;
     if (req.body && req.body.stream) {
       // support long-lived streaming: disable proxy buffering and remove socket timeout
       try { res.setHeader('X-Accel-Buffering', 'no'); } catch (e) { }
@@ -571,9 +571,11 @@ router.post('/', async (req, res) => {
           try {
             finalAnswer = await GenSvc.generateWithStream(String(fallbackPrompt), fallbackModel, genTemperature, (chunk) => {
               try { res.write(`event: stream\ndata: ${JSON.stringify({ chunk })}\n\n`); } catch (e) { }
+            }, (thinking) => {
+              try { res.write(`event: thinking\ndata: ${JSON.stringify({ chunk: thinking })}\n\n`); } catch (e) { }
             }, genOpts);
           } catch (genErr) {
-            try { finalAnswer = await GenSvc.generateWithStream(String(fallbackPrompt), fallbackModel, genTemperature, undefined, genOpts); } catch (e) { finalAnswer = '' }
+            try { finalAnswer = await GenSvc.generateWithStream(String(fallbackPrompt), fallbackModel, genTemperature, undefined, undefined, genOpts); } catch (e) { finalAnswer = '' }
           }
 
           const processedFinal = (typeof finalAnswer === 'string') ? parseStreamedText(finalAnswer) : finalAnswer;
@@ -613,9 +615,11 @@ router.post('/', async (req, res) => {
         // Use generation service which handles streaming + fallback
         finalAnswer = await GenSvc.generateWithStream(String(prompt), chosenModel, genTemperature, (chunk) => {
           try { res.write(`event: stream\ndata: ${JSON.stringify({ chunk })}\n\n`); } catch (e) { }
+        }, (thinking) => {
+          try { res.write(`event: thinking\ndata: ${JSON.stringify({ chunk: thinking })}\n\n`); } catch (e) { }
         }, genOpts);
       } catch (genErr) {
-        try { finalAnswer = await GenSvc.generateWithStream(String(prompt), chosenModel, genTemperature, undefined, genOpts); } catch (e) { finalAnswer = '' }
+        try { finalAnswer = await GenSvc.generateWithStream(String(prompt), chosenModel, genTemperature, undefined, undefined, genOpts); } catch (e) { finalAnswer = '' }
       }
 
       const processedFinal = (typeof finalAnswer === 'string') ? parseStreamedText(finalAnswer) : finalAnswer;
@@ -687,7 +691,7 @@ router.post('/', async (req, res) => {
       const fallbackModel = String(_fm2);
       const fallbackPrompt = String(fallbackTemplate).replace(/\[USER_QUESTIONS\]/g, String(safeUserQuery));
       try {
-        const answer = await GenSvc.generateWithStream(String(fallbackPrompt), fallbackModel, genTemperature, undefined, genOpts);
+        const answer = await GenSvc.generateWithStream(String(fallbackPrompt), fallbackModel, genTemperature, undefined, undefined, genOpts);
         const finalResponse = extractResponseNonStream(answer);
         const result = { initial: fallbackMsg, llm: finalResponse, used: { snippetsCount: 0, result_limit: resultLimit, charUsed: 0, fallback: true, fallback_model: fallbackModel } };
         return res.json(result);
@@ -696,7 +700,7 @@ router.post('/', async (req, res) => {
         return res.json(result);
       }
     }
-    const answer = await GenSvc.generateWithStream(String(prompt), chosenModel, genTemperature, undefined, genOpts);
+    const answer = await GenSvc.generateWithStream(String(prompt), chosenModel, genTemperature, undefined, undefined, genOpts);
     const finalResponse = extractResponseNonStream(answer);
     // store in Qdrant cache (always attempt) and Redis (if configured) - best-effort
     try {

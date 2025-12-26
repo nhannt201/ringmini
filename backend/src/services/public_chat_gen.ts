@@ -3,7 +3,7 @@ import { OLLAMA_HOST } from '@/config';
 import { sanitizeChunk, parseStreamedText } from '@/routes/public_chat_helpers';
 import { generateText } from './ollama_gen';
 
-export async function generateWithStream(prompt: string, model: string, temperature = 0, onChunk?: (chunk: string) => void, opts: Record<string, any> = {}) {
+export async function generateWithStream(prompt: string, model: string, temperature = 0, onChunk?: (chunk: string) => void, onThinking?: (chunk: string) => void, opts: Record<string, any> = {}) {
   // merge defaults with provided opts (ensure reasonable defaults)
   const finalOpts = { num_ctx: 2048, ...opts };
   // Try common endpoints for Ollama streaming
@@ -19,8 +19,24 @@ export async function generateWithStream(prompt: string, model: string, temperat
             try {
               const s = chunk instanceof Buffer ? chunk.toString('utf8') : String(chunk);
               acc += s;
-              const extracted = sanitizeChunk(s);
-              if (extracted && extracted.length && typeof onChunk === 'function') onChunk(extracted);
+              // parse chunk lines and detect thinking fields
+              const lines = String(s || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+              for (const ln of lines) {
+                let parsed: any = null;
+                try { parsed = JSON.parse(ln); } catch { parsed = null }
+                if (parsed && typeof parsed === 'object') {
+                  // if LLM emits internal 'thinking' fields, forward separately
+                  const thinking = parsed.thinking || parsed.thoughts || parsed.internal_thoughts || parsed.reasoning
+                  if (typeof thinking === 'string' && thinking.trim()) {
+                    try { onThinking?.(thinking) } catch {}
+                  }
+                  const extracted = (parsed.response || parsed.text || parsed.chunk) ? sanitizeChunk(JSON.stringify(parsed)) : ''
+                  if (extracted && extracted.length && typeof onChunk === 'function') onChunk(extracted);
+                } else {
+                  const extracted = sanitizeChunk(ln);
+                  if (extracted && extracted.length && typeof onChunk === 'function') onChunk(extracted);
+                }
+              }
             } catch (e) {}
           });
           stream.on('end', () => resolve());

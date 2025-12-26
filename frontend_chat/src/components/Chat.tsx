@@ -19,12 +19,21 @@ export default function Chat() {
   const [maxQuestionLength, setMaxQuestionLength] = useState(500)
   
   const [streamElapsedSec, setStreamElapsedSec] = useState<number | null>(null)
+  const [thinkingElapsedSec, setThinkingElapsedSec] = useState<number | null>(null)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const controllerRef = useRef<AbortController | null>(null)
   const abortByUserRef = useRef(false)
   const streamTimerRef = useRef<number | null>(null)
+  const thinkingTimerRef = useRef<number | null>(null)
   const currentSummStartRef = useRef<number | null>(null)
   const currentSummIdRef = useRef<string | null>(null)
+  const currentThinkingStartRef = useRef<number | null>(null)
+  const currentThinkingIdRef = useRef<string | null>(null)
+  const currentRequestIdRef = useRef<string | null>(null)
+  // Some models (e.g., Qwen/Ollama) emit thinking inside the main stream as <think>...</think>.
+  // We split those segments client-side to render them in a separate collapsible bubble.
+  const thinkTagInThinkRef = useRef(false)
+  const thinkTagCarryRef = useRef('')
   const titleCacheRef = useRef<Record<string,string|null>>({})
   const [showFullHistory, setShowFullHistory] = useState(true)
   const [visibleTitles, setVisibleTitles] = useState<string[]>([])
@@ -48,7 +57,11 @@ export default function Chat() {
     if (lastUserIndex === -1) return []
     const out: typeof messages = []
     out.push(messages[lastUserIndex])
-    if (messages[lastUserIndex + 1] && messages[lastUserIndex + 1].role === 'assistant') out.push(messages[lastUserIndex + 1])
+    // include all assistant bubbles after the last user message until the next user message
+    for (let j = lastUserIndex + 1; j < messages.length; j++) {
+      if (messages[j].role === 'user') break
+      if (messages[j].role === 'assistant') out.push(messages[j])
+    }
     return out
   })()
 
@@ -203,6 +216,19 @@ export default function Chat() {
     setVisibleTitles([])
     // prepare an analysis bubble immediately so the UI shows "Đang tìm kiếm..." each time
     const analysisId = String(Date.now())
+    currentRequestIdRef.current = analysisId
+
+    // reset any in-flight refs/timers to avoid reusing prior thinking/summarizing bubbles
+    try {
+      if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current); streamTimerRef.current = null }
+      if (thinkingTimerRef.current) { window.clearInterval(thinkingTimerRef.current); thinkingTimerRef.current = null }
+    } catch {}
+    currentSummIdRef.current = null
+    currentSummStartRef.current = null
+    currentThinkingIdRef.current = null
+    currentThinkingStartRef.current = null
+    setStreamElapsedSec(null)
+    setThinkingElapsedSec(null)
     // immediately append the user's message so it's visible, but avoid accidental duplicates
     setMessages(prev => {
       const last = prev[prev.length - 1]
@@ -239,6 +265,112 @@ export default function Chat() {
       const dec = new TextDecoder()
       let buf = ''
 
+      const insertBeforeId = (arr: Msg[], beforeId: string | null | undefined, msg: Msg) => {
+        if (!beforeId) return [...arr, msg]
+        const idx = arr.findIndex(m => m.id === beforeId)
+        if (idx === -1) return [...arr, msg]
+        return [...arr.slice(0, idx), msg, ...arr.slice(idx)]
+      }
+
+      const ensureThinkingBubble = (reqId: string) => {
+        if (currentThinkingIdRef.current) return currentThinkingIdRef.current
+        const thinkId = String(Date.now() + Math.floor(Math.random() * 1000))
+        currentThinkingIdRef.current = thinkId
+        currentThinkingStartRef.current = Date.now()
+        setThinkingElapsedSec(0)
+        if (thinkingTimerRef.current) { window.clearInterval(thinkingTimerRef.current) }
+        thinkingTimerRef.current = window.setInterval(() => {
+          setThinkingElapsedSec(prev => (prev === null ? 1 : prev + 1))
+        }, 1000)
+        // Insert thinking bubble before the current summarizing/answer bubble (if present)
+        // so UI order is: analysis -> thinking -> summarizing(answer).
+        setMessages(prev => {
+          const msg: Msg = { id: thinkId, role: 'assistant', text: '', meta: { stage: 'thinking', requestId: reqId, collapsed: false, createdAt: Date.now() } }
+          return insertBeforeId(prev, currentSummIdRef.current, msg)
+        })
+        return thinkId
+      }
+
+      const finalizeThinkingBubble = (reqId: string) => {
+        const thinkingId = currentThinkingIdRef.current
+        if (!thinkingId) return
+        const start = currentThinkingStartRef.current
+        // If we couldn't measure a duration, leave elapsed null so UI doesn't show '0 giây'
+        const elapsed = start ? Math.round((Date.now() - start) / 1000) : (thinkingElapsedSec ?? null)
+        if (thinkingTimerRef.current) { window.clearInterval(thinkingTimerRef.current); thinkingTimerRef.current = null }
+        currentThinkingStartRef.current = null
+        setThinkingElapsedSec(null)
+        setMessages(prev => prev.map(pm => {
+          if (pm.id !== thinkingId) return pm
+          const prevMeta = pm.meta || {}
+          return {
+            ...pm,
+            meta: {
+              ...prevMeta,
+              stage: 'thinking',
+              requestId: prevMeta.requestId || reqId,
+              elapsedSec: prevMeta.elapsedSec ?? elapsed,
+              collapsed: true,
+            }
+          }
+        }))
+      }
+
+      const splitThinkTags = (incoming: string): { thinkingText: string, answerText: string } => {
+        // Keep trailing partial tag fragments to avoid leaking marker text into UI when a tag splits across chunks.
+        const combinedRaw = (thinkTagCarryRef.current || '') + (incoming || '')
+        thinkTagCarryRef.current = ''
+
+        let combined = combinedRaw
+        const lastLt = combined.lastIndexOf('<')
+        if (lastLt !== -1) {
+          const tail = combined.slice(lastLt)
+          if ('<think>'.startsWith(tail) || '</think>'.startsWith(tail)) {
+            thinkTagCarryRef.current = tail
+            combined = combined.slice(0, lastLt)
+          }
+        }
+
+        let thinkingText = ''
+        let answerText = ''
+        let cursor = 0
+        while (cursor < combined.length) {
+          const idxOpen = combined.indexOf('<think>', cursor)
+          const idxClose = combined.indexOf('</think>', cursor)
+          let nextIdx = -1
+          let nextType: 'open' | 'close' | null = null
+
+          if (idxOpen !== -1 && (idxClose === -1 || idxOpen < idxClose)) {
+            nextIdx = idxOpen
+            nextType = 'open'
+          } else if (idxClose !== -1) {
+            nextIdx = idxClose
+            nextType = 'close'
+          }
+
+          if (nextIdx === -1 || !nextType) {
+            const rest = combined.slice(cursor)
+            if (thinkTagInThinkRef.current) thinkingText += rest
+            else answerText += rest
+            break
+          }
+
+          const before = combined.slice(cursor, nextIdx)
+          if (thinkTagInThinkRef.current) thinkingText += before
+          else answerText += before
+
+          if (nextType === 'open') {
+            thinkTagInThinkRef.current = true
+            cursor = nextIdx + '<think>'.length
+          } else {
+            thinkTagInThinkRef.current = false
+            cursor = nextIdx + '</think>'.length
+          }
+        }
+
+        return { thinkingText, answerText }
+      }
+
       // helper to process accumulated text buffer for SSE-like `event: X\ndata: Y\n\n` blocks
       const processBuf = () => {
         let idx
@@ -255,6 +387,7 @@ export default function Chat() {
           }
           try {
             const parsed = data ? JSON.parse(data) : null
+            const reqId = currentRequestIdRef.current || analysisId
             if (ev === 'fallback') {
               const resp = parsed?.response || parsed || ''
               setMessages(prev => [...prev, { id: String(Date.now()), role: 'assistant', text: String(resp), meta: { stage: 'fallback' } }])
@@ -293,12 +426,11 @@ export default function Chat() {
                 }
               } catch (e) {}
             } else if (ev === 'summarizing') {
+              if (currentSummIdRef.current) continue
               const summId = String(Date.now() + 1)
               setMessages(prev => {
-                const exists = prev.some(pm => pm.meta?.stage === 'summarizing')
-                if (exists) return prev
                 const next = prev.map(pm => pm.id === analysisId ? ({ ...pm, meta: { ...pm.meta, summarizingId: summId } }) : pm)
-                return [...next, { id: summId, role: 'assistant', text: '', meta: { stage: 'summarizing' } }]
+                return [...next, { id: summId, role: 'assistant', text: '', meta: { stage: 'summarizing', requestId: reqId } }]
               })
               currentSummIdRef.current = summId
               currentSummStartRef.current = Date.now()
@@ -307,6 +439,27 @@ export default function Chat() {
               streamTimerRef.current = window.setInterval(() => {
                 setStreamElapsedSec(prev => (prev === null ? 1 : prev + 1))
               }, 1000)
+            } else if (ev === 'thinking') {
+              const inner = parsed?.chunk ?? parsed
+              if (inner) {
+                const s = String(inner || '')
+                const parts = s.split(/\r?\n/).map(l => l).filter(Boolean)
+                let appended = ''
+                for (const line of parts) {
+                  appended += line
+                }
+                if (appended) {
+                  const targetId = ensureThinkingBubble(reqId)
+                  setMessages(prev => prev.map(pm => {
+                    if (targetId ? pm.id === targetId : pm.meta?.stage === 'thinking') {
+                      const current = pm.text ?? ''
+                      const newText = current.length === 0 ? appended : (current + appended)
+                      return { ...pm, text: newText }
+                    }
+                    return pm
+                  }))
+                }
+              }
             } else if (ev === 'stream') {
               const inner = parsed?.chunk ?? parsed
               if (inner) {
@@ -327,31 +480,42 @@ export default function Chat() {
                   }
                 }
                 if (appended) {
-                  if (!currentSummIdRef.current) {
+                  const { thinkingText, answerText } = splitThinkTags(appended)
+
+                  if (thinkingText) {
+                    const targetThinkId = ensureThinkingBubble(reqId)
+                    setMessages(prev => prev.map(pm => {
+                      if (pm.id !== targetThinkId) return pm
+                      const current = pm.text ?? ''
+                      const newText = current.length === 0 ? thinkingText : (current + thinkingText)
+                      return { ...pm, text: newText }
+                    }))
+                  }
+
+                  // As soon as answer tokens start streaming, collapse/finalize thinking.
+                  if (answerText) {
+                    finalizeThinkingBubble(reqId)
+                  }
+
+                  if (answerText && !currentSummIdRef.current) {
                     setMessages(prev => {
-                      const exists = prev.some(pm => pm.meta?.stage === 'summarizing')
-                      if (exists) {
-                        const ex = prev.find(pm => pm.meta?.stage === 'summarizing')
-                        if (ex?.id) currentSummIdRef.current = ex.id
-                        return prev
-                      }
                       const summId = String(Date.now() + Math.floor(Math.random() * 1000))
                       currentSummIdRef.current = summId
                       currentSummStartRef.current = Date.now()
                       setStreamElapsedSec(0)
                       if (streamTimerRef.current) { window.clearInterval(streamTimerRef.current) }
                       streamTimerRef.current = window.setInterval(() => { setStreamElapsedSec(prev => (prev === null ? 1 : prev + 1)) }, 1000)
-                      return [...prev, { id: summId, role: 'assistant', text: 'Đang tổng hợp...', meta: { stage: 'summarizing' } }]
+                      return [...prev, { id: summId, role: 'assistant', text: '', meta: { stage: 'summarizing', requestId: reqId } }]
                     })
                   }
                   const targetId = currentSummIdRef.current
                   setMessages(prev => prev.map(pm => {
                     if (targetId ? pm.id === targetId : pm.meta?.stage === 'summarizing') {
                       const current = pm.text ?? ''
-                      const startsWithDigit = typeof appended === 'string' && /^[0-9]/.test(appended)
+                      const startsWithDigit = typeof answerText === 'string' && /^[0-9]/.test(answerText)
                       const endsWithSpace = /\s$/.test(current)
                       const spacer = (startsWithDigit && current.length > 0 && !endsWithSpace) ? ' ' : ''
-                      const newText = current.length === 0 ? appended : (current + spacer + appended)
+                      const newText = current.length === 0 ? answerText : (current + spacer + answerText)
                       return { ...pm, text: newText }
                     }
                     return pm
@@ -367,6 +531,41 @@ export default function Chat() {
               const summId = currentSummIdRef.current
               currentSummIdRef.current = null
               currentSummStartRef.current = null
+
+              // also finalize any thinking bubble
+              const thinkingStart = currentThinkingStartRef.current
+              // leave as null if we couldn't measure a duration (avoid storing '0')
+              const thinkingElapsed = thinkingStart ? Math.round((Date.now() - thinkingStart) / 1000) : (thinkingElapsedSec ?? null)
+              if (thinkingTimerRef.current) { window.clearInterval(thinkingTimerRef.current); thinkingTimerRef.current = null }
+              const thinkingId = currentThinkingIdRef.current
+              currentThinkingIdRef.current = null
+              currentThinkingStartRef.current = null
+
+              // If the final response contains <think> blocks, split them out so the UI can render thinking separately.
+              // We DO NOT create bubbles here; we keep extracted texts and insert them in the final setMessages pass
+              // so ordering stays stable (thinking before the final answer).
+              let extractedThinkingText: string | null = null
+
+              try {
+                const rawFinal = (res?.response && String(res.response)) ? String(res.response) : ''
+                if (rawFinal.includes('<think>') || rawFinal.includes('</think>')) {
+                  // Reset tag parser for this final extraction to avoid depending on streaming state.
+                  const prevInThink = thinkTagInThinkRef.current
+                  const prevCarry = thinkTagCarryRef.current
+                  thinkTagInThinkRef.current = false
+                  thinkTagCarryRef.current = ''
+                  const { thinkingText, answerText } = splitThinkTags(rawFinal)
+                  // restore parser state for next request
+                  thinkTagInThinkRef.current = prevInThink
+                  thinkTagCarryRef.current = prevCarry
+
+                  if (thinkingText && !thinkingId) extractedThinkingText = thinkingText.trim()
+                  if (answerText && res) {
+                    ;(res as any).response = answerText.trim()
+                  }
+                }
+              } catch {}
+
               setMessages(prev => {
                 let found = false
                 const next = prev.map(pm => {
@@ -379,23 +578,67 @@ export default function Chat() {
                   }
                   return pm
                 })
+
+                // finalize thinking bubble if present and not already replaced by summarizing
+                const withThinkingFinal = next.map(pm => {
+                  if (thinkingId ? pm.id === thinkingId : pm.meta?.stage === 'thinking') {
+                    // Keep the thinking text as-is; never overwrite it with the final answer.
+                    // Collapse it by default once the real answer starts/finishes streaming.
+                    const prevMeta = pm.meta || {}
+                    return {
+                      ...pm,
+                      meta: {
+                        ...prevMeta,
+                        stage: 'thinking',
+                        requestId: prevMeta.requestId || reqId,
+                        elapsedSec: thinkingElapsed,
+                        collapsed: prevMeta.collapsed !== undefined ? prevMeta.collapsed : true,
+                        used: res?.used || prevMeta.used,
+                      }
+                    }
+                  }
+                  return pm
+                })
+
+                // If we extracted a thinking segment from the final response and no thinking bubble existed,
+                // insert it BEFORE the final answer bubble (summId if present; otherwise before the appended final answer).
+                const maybeInsertExtractedThinking = (arr: Msg[]) => {
+                  if (!extractedThinkingText) return arr
+                  const meta: any = { stage: 'thinking', requestId: reqId, collapsed: true, createdAt: Date.now() }
+                  if (thinkingElapsed != null && thinkingElapsed > 0) meta.elapsedSec = thinkingElapsed
+                  const newThink: Msg = {
+                    id: `think-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+                    role: 'assistant',
+                    text: extractedThinkingText,
+                    meta
+                  }
+                  if (summId && arr.some(m => m.id === summId)) return insertBeforeId(arr, summId, newThink)
+                  // If no summarizing bubble existed, we will append an answer bubble below; insert thinking at end now.
+                  return [...arr, newThink]
+                }
                 // If server included an initial_no_results_message (non-stream path), insert it as a separate assistant bubble before the summary
                 if (res?.initial_no_results_message) {
                   const initial = String(res.initial_no_results_message || '')
                   const initialMsg: Msg = { id: `nr-${Date.now()}`, role: 'assistant', text: initial, meta: { elapsedSec: null } }
-                  if (!found) return [...next, initialMsg, { id: summId || String(Date.now() + 2), role: 'assistant', text: res?.response || 'Không có phản hồi', meta: { ...(res?.used || {}), elapsedSec: elapsed } }]
+                  if (!found) {
+                    const base = maybeInsertExtractedThinking(withThinkingFinal)
+                    return [...base, initialMsg, { id: summId || String(Date.now() + 2), role: 'assistant', text: res?.response || 'Không có phản hồi', meta: { ...(res?.used || {}), elapsedSec: elapsed } }]
+                  }
                   // insert initial before the summarizing bubble
-                  const out: typeof next = []
-                  for (const pm of next) {
+                  const out: typeof withThinkingFinal = []
+                  for (const pm of withThinkingFinal) {
                     if (summId ? pm.id === summId : pm.meta?.stage === 'summarizing') {
                       out.push(initialMsg)
                       out.push({ id: summId || String(Date.now() + 2), role: 'assistant', text: res?.response || 'Không có phản hồi', meta: { ...(res?.used || {}), elapsedSec: elapsed } })
                     } else out.push(pm)
                   }
-                  return out
+                  return maybeInsertExtractedThinking(out)
                 }
-                if (!found) return [...next, { id: summId || String(Date.now() + 2), role: 'assistant', text: res?.response || 'Không có phản hồi', meta: { ...(res?.used || {}), elapsedSec: elapsed } }]
-                return next
+                if (!found) {
+                  const base = maybeInsertExtractedThinking(withThinkingFinal)
+                  return [...base, { id: summId || String(Date.now() + 2), role: 'assistant', text: res?.response || 'Không có phản hồi', meta: { ...(res?.used || {}), elapsedSec: elapsed } }]
+                }
+                return maybeInsertExtractedThinking(withThinkingFinal)
               })
               setStreamElapsedSec(null)
             }
@@ -589,7 +832,9 @@ export default function Chat() {
                   messages={displayedMessages}
                   containerRef={containerRef}
                   currentSummIdRef={currentSummIdRef}
+                  currentThinkingIdRef={currentThinkingIdRef}
                   streamElapsedSec={streamElapsedSec}
+                  thinkingElapsedSec={thinkingElapsedSec}
                   titleCacheRef={titleCacheRef}
                   setMessages={setMessages}
                   onRetry={async (text:string)=>{
