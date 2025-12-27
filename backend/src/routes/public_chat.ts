@@ -524,15 +524,15 @@ router.post('/', async (req, res) => {
     const guard = 'QUY TẮC: Bạn đóng vai "Nhẫn" và luôn trả lời bằng ngôi thứ nhất, dùng đại từ "tôi". KHÔNG bao giờ dùng các từ hoặc cụm như "Người dùng", "the user", "họ" hoặc bất kỳ tham chiếu bên ngoài nào. Chỉ sử dụng thông tin có trong dữ liệu được cung cấp, KHÔNG suy diễn. Trả lời ngắn gọn, rõ ràng và tập trung đúng câu hỏi nhưng KHÔNG được lược bỏ, đảo ngược hoặc làm sai ý nghĩa gốc của dữ liệu. Nếu dữ liệu cho thấy câu trả lời là "có nhưng có điều kiện" hoặc có giải thích kèm theo thì PHẢI trả lời đầy đủ cả phần chính và phần điều kiện. KHÔNG hỏi lại người dùng. KHÔNG liệt kê. Trả lời bằng MỘT đoạn văn duy nhất, KHÔNG xuống dòng. Chỉ chọn nội dung liên quan nhất câu hỏi để trả lời.';
     if (!directPromptRaw) prompt = guard + '\n\n' + prompt;
 
-    const genOpts = {
-      max_tokens: 256,        // đủ cho phân tích ngắn + trả lời
-      top_p: 0.8,             // mở nhẹ để reasoning không bị nghẹt
-      top_k: 40,              // cho phép nhánh suy luận hợp lý
-      repeat_penalty: 1.15,   // chống lặp chunk RAG
-      num_ctx: 1536           // đủ cho dữ liệu + câu hỏi
-    }
+const genOpts = {
+  max_tokens: 224,        // giảm nhẹ để tránh lan man
+  top_p: 0.75,            // bó xác suất → bám dữ liệu mạnh
+  top_k: 32,              // giảm nhánh suy luận
+  repeat_penalty: 1.2,    // tránh lặp & ghép sai chunk
+  num_ctx: 1536
+}
 
-    const genTemperature = 0.4;
+const genTemperature = 0.3;
 
 
     if (req.body && req.body.stream) {
