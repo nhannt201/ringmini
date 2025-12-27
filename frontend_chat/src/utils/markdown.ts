@@ -24,8 +24,16 @@ export function renderMarkdown(s: string) {
   t = t.replace(/^###\s*(.+)$/gm, '<h3>$1</h3>')
   t = t.replace(/^##\s*(.+)$/gm, '<h2>$1</h2>')
   t = t.replace(/^#\s*(.+)$/gm, '<h1>$1</h1>')
-  t = t.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-  t = t.replace(/\*(.+?)\*/g, '<em>$1</em>')
+  t = t.replace(/\*\*(.+?)\*\*/gs, '<strong>$1</strong>')
+  // replace single-star emphasis but avoid matching list markers or stars adjacent to whitespace/newline
+  t = t.replace(/\*(.+?)\*/g, (m, p1, offset) => {
+    const before = offset > 0 ? t[offset - 1] : ''
+    const after = offset + m.length < t.length ? t[offset + m.length] : ''
+    // don't treat bullets ("* ") as emphasis or lone/whitespace-only content
+    if (/^\s*$/.test(p1)) return m
+    if (/\s/.test(before) || /\s/.test(after)) return m
+    return `<em>${p1}</em>`
+  })
   t = t.replace(/`([^`]+)`/g, (_m, p1) => `<code>${p1}</code>`)
   t = t.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, text, url) => {
     const safeUrl = url.replace(/"/g, '%22')
